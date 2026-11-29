@@ -17,6 +17,7 @@ export const AUTH_INTENT = {
 
 export type AuthIntent = (typeof AUTH_INTENT)[keyof typeof AUTH_INTENT];
 
+// invite
 export const MEMBERS_INTENT = {
   INVITE: "INVITE",
   UPDATE_ROLE: "UPDATE_ROLE",
@@ -25,3 +26,16 @@ export const MEMBERS_INTENT = {
 
 export type MembersIntent =
   (typeof MEMBERS_INTENT)[keyof typeof MEMBERS_INTENT];
+
+// projects-manager
+export const PROJECT_KEY_ROLES = {
+  ANON: "anon",
+  SERVICE_ROLE: "service_role",
+} as const;
+
+export const PROJECTS_INTENT = {
+  CREATE: "CREATE",
+} as const;
+
+export type ProjectsIntent =
+  (typeof PROJECTS_INTENT)[keyof typeof PROJECTS_INTENT];

@@ -6,6 +6,7 @@ import { DrizzleModule } from './db/drizzle.module.js';
 import { AuthModule } from './auth/auth.module.js';
 import { OrganizationsModule } from './organizations/organizations.module.js';
 import { MembersModule } from './members/members.module.js';
+import { ProjectsModule } from './projects/projects.module.js';
 
 @Module({
   imports: [
@@ -14,6 +15,7 @@ import { MembersModule } from './members/members.module.js';
     AuthModule,
     OrganizationsModule,
     MembersModule,
+    ProjectsModule,
   ],
   controllers: [AppController],
   providers: [AppService],

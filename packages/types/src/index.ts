@@ -75,7 +75,6 @@ export interface InvitePayload {
   organizationName: string;
 }
 
-// temp
 export interface OrganizationMemberWithUser {
   id: string;
   role: RoleInOrganization;
@@ -94,4 +93,13 @@ export interface InviteMemberInput {
 
 export interface UpdateRoleInput {
   role: RoleInOrganization;
+}
+
+// project
+export interface CreateProjectInput {
+  name: string;
+}
+
+export interface ProjectWithOrganization extends Project {
+  organization: Pick<Organization, "id" | "name" | "slug">;
 }

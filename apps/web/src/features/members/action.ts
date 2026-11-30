@@ -20,8 +20,12 @@ export async function membersAction(
   const parsedData = membersServerSchema.safeParse(raw);
 
   if (!parsedData.success) {
+    const flat = z.flattenError(parsedData.error);
     return {
-      error: z.flattenError(parsedData.error).formErrors[0],
+      error:
+        flat.formErrors[0] ??
+        Object.values(flat.fieldErrors).flat()[0] ??
+        "Invalid form input",
     };
   }
 

@@ -22,7 +22,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { cn } from "cn";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Suspense, useActionState, useEffect } from "react";
+import { startTransition, Suspense, useActionState, useEffect } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { z } from "zod";
 
@@ -88,9 +88,18 @@ function LoginForm() {
             action={formAction}
             noValidate
             onSubmitCapture={async (e) => {
-              form.clearErrors(); // 清掉上一轮服务端错误，避免残留
-              const ok = await form.trigger(undefined, { shouldFocus: true }); // undefined = *。
-              if (!ok) e.preventDefault(); // 校验失败时不触发 action
+              e.preventDefault();
+              const submitter = (e.nativeEvent as SubmitEvent).submitter;
+              const formData = submitter
+                ? new FormData(e.currentTarget, submitter)
+                : new FormData(e.currentTarget);
+              if (!formData.has("intent")) {
+                formData.set("intent", AUTH_INTENT.LOGIN);
+              }
+              const ok = await form.trigger(undefined, { shouldFocus: true });
+              if (!ok) return;
+
+              startTransition(() => formAction(formData));
             }}
             className="space-y-4"
           >
@@ -208,7 +217,11 @@ function LoginForm() {
           <p className="text-center text-sm text-muted-foreground mt-6">
             Don&apos;t have an account?{" "}
             <Link
-              href={next ? `/register?next=${encodeURIComponent(next)}` : "/register"}
+              href={
+                next
+                  ? `/register?next=${encodeURIComponent(next)}`
+                  : "/register"
+              }
               className="font-medium text-foreground hover:underline"
             >
               Sign up

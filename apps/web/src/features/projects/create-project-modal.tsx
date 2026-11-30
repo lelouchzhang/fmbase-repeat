@@ -1,7 +1,7 @@
 "use client";
 import { z } from "zod";
 import { createProjectSchema } from "./client.schema";
-import { useActionState, useState } from "react";
+import { startTransition, useActionState, useState } from "react";
 import { projectsAction } from "./action";
 import { Controller, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -40,7 +40,7 @@ export function CreateProjectModal({ slug }: CreateProjectModalProps) {
     defaultValues: { name: "" },
   });
 
-  if (state.success && open) {
+  if (state.success) {
     setOpen(false);
     form.reset();
   }
@@ -68,8 +68,26 @@ export function CreateProjectModal({ slug }: CreateProjectModalProps) {
           action={formAction}
           noValidate
           onSubmitCapture={async (e) => {
+            // 同步调用 preventDefault()，校验成功后再通过 startTransition 派发 action
+            e.preventDefault();
+
+            const submitter = (e.nativeEvent as SubmitEvent).submitter;
+            const formData = submitter
+              ? new FormData(e.currentTarget, submitter)
+              : new FormData(e.currentTarget);
+
+            // 兜底逻辑，用来处理“没有明确点击某个按钮”的情况
+            // 用 has 判断更健壮，不依赖 submitter 有无
+            if (!formData.has("intent")) {
+              formData.set("intent", PROJECTS_INTENT.CREATE);
+            }
             const ok = await form.trigger(undefined, { shouldFocus: true });
-            if (!ok) e.preventDefault();
+            if (!ok) return;
+
+            // client 运行时的妥协
+            startTransition(() => {
+              formAction(formData);
+            });
           }}
           className="space-y-4"
         >

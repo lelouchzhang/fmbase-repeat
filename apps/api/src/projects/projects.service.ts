@@ -107,7 +107,7 @@ export class ProjectsService {
       .limit(1);
 
     if (!row) throw new NotFoundException('Project not found');
-    return row;
+    return row.projects;
   }
 
   async createProject(orgSlug: string, dto: CreateProjectDto) {
@@ -122,7 +122,7 @@ export class ProjectsService {
     const dbSchema = this.generateDbSchema();
     const projectUrl = `${this.configService.get<string>(
       'API_URL',
-    )}/projects/${projectSlug}`;
+    )}/organizations/${orgSlug}/projects/${projectSlug}`;
 
     const updated = await this.drizzleService.db.transaction(async (tx) => {
       await this.provisionSchema(dbSchema, tx);

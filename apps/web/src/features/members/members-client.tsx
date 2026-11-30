@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useActionState } from "react";
+import { startTransition, Suspense, useActionState } from "react";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -75,8 +75,19 @@ function MembersClient({ currentUserRole, members, slug }: MembersClientProps) {
               action={formAction}
               noValidate
               onSubmitCapture={async (e) => {
+                e.preventDefault();
+                const submitter = (e.nativeEvent as SubmitEvent).submitter;
+                const formData = submitter
+                  ? new FormData(e.currentTarget, submitter)
+                  : new FormData(e.currentTarget);
+
+                if (!formData.has("intent")) {
+                  formData.set("intent", MEMBERS_INTENT.INVITE);
+                }
                 const ok = await form.trigger(undefined, { shouldFocus: true });
-                if (!ok) e.preventDefault();
+                if (!ok) return;
+
+                startTransition(() => formAction(formData));
               }}
               className="flex gap-2"
             >

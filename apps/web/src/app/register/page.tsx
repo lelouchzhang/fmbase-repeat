@@ -3,7 +3,7 @@
 import { z } from "zod";
 import { Controller, useForm } from "react-hook-form";
 import { registerSchema } from "@/features/auth/client.schema";
-import { useActionState, useEffect } from "react";
+import { startTransition, useActionState, useEffect } from "react";
 import { useSearchParams } from "next/navigation";
 import { Suspense } from "react";
 import { authAction } from "@/features/auth/action";
@@ -88,9 +88,19 @@ function RegisterForm() {
             action={formAction}
             noValidate
             onSubmitCapture={async (e) => {
-              form.clearErrors();
+              e.preventDefault();
+              const submitter = (e.nativeEvent as SubmitEvent).submitter;
+              const formData = submitter
+                ? new FormData(e.currentTarget, submitter)
+                : new FormData(e.currentTarget);
+
+              if (!formData.has("intent")) {
+                formData.set("intent", AUTH_INTENT.REGISTER);
+              }
               const ok = await form.trigger(undefined, { shouldFocus: true });
               if (!ok) e.preventDefault();
+
+              startTransition(() => formAction(formData));
             }}
             className="space-y-4"
           >

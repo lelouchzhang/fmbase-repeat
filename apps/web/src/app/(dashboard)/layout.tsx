@@ -1,6 +1,5 @@
 import { retrieveTokenFromCookie } from "@/libs/server-utils";
 import { SidebarProvider, SidebarInset } from "@/components/ui/sidebar";
-import { TopNav } from "@/components/top-nav";
 import { retrieveMyOrganizationsFromApi } from "@/features/organization/helper.server";
 import { AppSidebar } from "@/components/app-sidebar";
 
@@ -30,10 +29,7 @@ export default async function DashboardLayout({
   return (
     <SidebarProvider>
       <AppSidebar organizations={organizations} user={user} />
-      <SidebarInset>
-        <TopNav />
-        <main className="flex-1 overflow-y-auto p-6">{children}</main>
-      </SidebarInset>
+      <SidebarInset>{children}</SidebarInset>
     </SidebarProvider>
   );
 }

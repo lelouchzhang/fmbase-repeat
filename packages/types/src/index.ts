@@ -103,3 +103,49 @@ export interface CreateProjectInput {
 export interface ProjectWithOrganization extends Project {
   organization: Pick<Organization, "id" | "name" | "slug">;
 }
+
+// table editor
+
+export type DataTypes =
+  | "text"
+  | "integer"
+  | "bigint"
+  | "boolean"
+  | "timestamp"
+  | "uuid"
+  | "jsonb"
+  | "numeric";
+
+// 读
+export interface ColumnDefinition {
+  name: string;
+  type: DataTypes;
+  isNullable: boolean;
+  isPrimaryKey: boolean;
+  defaultValue: string | null;
+  foreignKey: {
+    table: string;
+    column: string;
+  } | null;
+}
+
+export interface TableDefinition {
+  name: string;
+  columns: ColumnDefinition[];
+}
+
+// 写
+export interface NewColumnDefinition {
+  name: string;
+  type: DataTypes;
+  isNullable: boolean;
+  isPrimaryKey: boolean;
+  defaultValue?: string;
+  foreignKeyTable?: string;
+  foreignKeyColumn?: string;
+}
+
+export interface CreateTableDefinition {
+  name: string;
+  columns: NewColumnDefinition[];
+}

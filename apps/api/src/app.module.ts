@@ -7,6 +7,7 @@ import { AuthModule } from './auth/auth.module.js';
 import { OrganizationsModule } from './organizations/organizations.module.js';
 import { MembersModule } from './members/members.module.js';
 import { ProjectsModule } from './projects/projects.module.js';
+import { TableEditorModule } from './table-editor/table-editor.module.js';
 
 @Module({
   imports: [
@@ -16,6 +17,7 @@ import { ProjectsModule } from './projects/projects.module.js';
     OrganizationsModule,
     MembersModule,
     ProjectsModule,
+    TableEditorModule,
   ],
   controllers: [AppController],
   providers: [AppService],

@@ -39,3 +39,15 @@ export const PROJECTS_INTENT = {
 
 export type ProjectsIntent =
   (typeof PROJECTS_INTENT)[keyof typeof PROJECTS_INTENT];
+
+// table editor
+export const DATA_TYPE = [
+  "text",
+  "integer",
+  "bigint",
+  "boolean",
+  "timestamp",
+  "uuid",
+  "jsonb",
+  "numeric",
+] as const;

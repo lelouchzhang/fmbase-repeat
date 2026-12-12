@@ -134,6 +134,11 @@ export interface TableDefinition {
   columns: ColumnDefinition[];
 }
 
+export interface TableRows {
+  rows: Record<string, unknown>[];
+  count: number;
+}
+
 // 写
 export interface NewColumnDefinition {
   name: string;

@@ -12,7 +12,8 @@ import {
 import { TableEditorService } from './table-editor.service.js';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard.js';
 import { OrganizationRoleGuard } from '../common/guards/o-role.guard.js';
-import { CreateColumnDto, CreateTableDto } from './dto/table-editor.dto.js';
+import { CreateTableDto } from './dto/table-editor.dto.js';
+import { AddColumnDto } from './dto/alter-table.dto.js';
 
 @Controller('organizations/:slug/projects/:projectSlug/tables')
 @UseGuards(JwtAuthGuard, OrganizationRoleGuard)
@@ -72,7 +73,7 @@ export class TableEditorController {
     @Param('projectSlug') projectSlug: string,
     @Param('tableName') tableName: string,
     @Body()
-    dto: CreateColumnDto,
+    dto: AddColumnDto,
   ) {
     return this.tableEditorService.addColumn(
       orgSlug,

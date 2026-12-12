@@ -10,6 +10,7 @@ import type {
   ColumnDefinition,
   DataTypes,
   TableDefinition,
+  TableRows,
 } from '@fmbase/types';
 import { projects } from '../db/schema/projects.js';
 import { organizations } from '../db/schema/organizations.js';
@@ -42,6 +43,9 @@ const DATA_TYPE_TO_PG_TYPE = {
 
 /** 允许原样透传的默认值函数白名单 */
 const DEFAULT_FUNCTIONS = /^(now\(\)|gen_random_uuid\(\)|current_timestamp)$/i;
+
+const DEFAULT_ROWS_LIMIT = 100;
+const MAX_ROWS_LIMIT = 1000;
 
 @Injectable()
 export class TableEditorService {
@@ -143,6 +147,24 @@ export class TableEditorService {
         : null;
 
     return code === '42P01';
+  }
+
+  /**
+   * @description controller 里只做了 parseInt，非法入参会变成 NaN 并被拼进 SQL；
+   * 这里做二次校验，limit 超过上限时收敛到 MAX_ROWS_LIMIT，避免一次拉爆内存
+   */
+  private normalizePagination(
+    limit: number,
+    offset: number,
+  ): { limit: number; offset: number } {
+    if (!Number.isInteger(limit) || limit < 1) {
+      throw new BadRequestException(`Invalid limit: ${limit}`);
+    }
+    if (!Number.isInteger(offset) || offset < 0) {
+      throw new BadRequestException(`Invalid offset: ${offset}`);
+    }
+
+    return { limit: Math.min(limit, MAX_ROWS_LIMIT), offset };
   }
 
   /**
@@ -267,10 +289,14 @@ export class TableEditorService {
     orgSlug: string,
     projectSlug: string,
     tableName: string,
-    limit = 100,
+    limit = DEFAULT_ROWS_LIMIT,
     offset = 0,
-  ): Promise<{ rows: Record<string, unknown>[]; count: number }> {
+  ): Promise<TableRows> {
     this.assertSafeIdentifier(tableName, 'table name');
+    const { limit: safeLimit, offset: safeOffset } = this.normalizePagination(
+      limit,
+      offset,
+    );
     const databaseSchema = await this.getProjectDatabaseSchema(
       orgSlug,
       projectSlug,
@@ -284,9 +310,51 @@ export class TableEditorService {
        */
       return await this.drizzleService.db.transaction(
         async (tx) => {
+          const columnsResult = await tx.execute<{
+            column_name: string;
+            is_primary_key: boolean;
+          }>(
+            sql`SELECT c.column_name,
+                  EXISTS (
+                    SELECT 1
+                    FROM information_schema.table_constraints tc
+                    JOIN information_schema.key_column_usage kcu
+                      ON tc.constraint_name = kcu.constraint_name
+                      AND tc.table_schema = kcu.table_schema
+                    WHERE tc.constraint_type = 'PRIMARY KEY'
+                      AND tc.table_schema = c.table_schema
+                      AND tc.table_name = c.table_name
+                      AND kcu.column_name = c.column_name
+                  ) AS is_primary_key
+                FROM information_schema.columns c
+                WHERE c.table_schema = ${databaseSchema}
+                  AND c.table_name = ${tableName}
+                ORDER BY c.ordinal_position ASC`,
+          );
+
+          if (columnsResult.rows.length === 0) {
+            throw new NotFoundException(`Table "${tableName}" not found`);
+          }
+
+          /**
+           * @description 没有 ORDER BY 的 LIMIT/OFFSET 不保证顺序，
+           * 翻页时会重复或漏行；优先按主键排序，无主键时退化为按全部列排序
+           */
+          const primaryKeyColumns = columnsResult.rows
+            .filter((col) => col.is_primary_key)
+            .map((col) => col.column_name);
+          const orderColumns =
+            primaryKeyColumns.length > 0
+              ? primaryKeyColumns
+              : columnsResult.rows.map((col) => col.column_name);
+
           const rowsResult = await tx.execute<Record<string, unknown>>(
             sql`SELECT * FROM ${sql.identifier(databaseSchema)}.${sql.identifier(tableName)}
-                LIMIT ${limit} OFFSET ${offset}`,
+                ORDER BY ${sql.join(
+                  orderColumns.map((column) => sql.identifier(column)),
+                  sql`, `,
+                )}
+                LIMIT ${safeLimit} OFFSET ${safeOffset}`,
           );
 
           const countResult = await tx.execute<{ count: string }>(
@@ -486,10 +554,49 @@ export class TableEditorService {
       ([column, value]) => sql`${sql.identifier(column)} = ${value}`,
     );
 
-    await this.drizzleService.db.execute(
-      sql`UPDATE ${sql.identifier(databaseSchema)}.${sql.identifier(tableName)}
-          SET ${sql.join(setFragments, sql`, `)}
-          WHERE ${sql.identifier(primaryKeyColumn)} = ${primaryKeyValue}`,
-    );
+    /**
+     * @description 主键校验与 UPDATE 放在同一事务里，
+     * 只有真正命中一行才提交；命中 0 行说明记录不存在，命中多行说明该列不是唯一主键，
+     * 两种情况都抛错让事务回滚，避免静默改错数据
+     */
+    await this.drizzleService.db.transaction(async (tx) => {
+      const primaryKeyResult = await tx.execute<{ column_name: string }>(
+        sql`SELECT kcu.column_name
+            FROM information_schema.table_constraints tc
+            JOIN information_schema.key_column_usage kcu
+              ON tc.constraint_name = kcu.constraint_name
+              AND tc.table_schema = kcu.table_schema
+            WHERE tc.constraint_type = 'PRIMARY KEY'
+              AND tc.table_schema = ${databaseSchema}
+              AND tc.table_name = ${tableName}`,
+      );
+
+      const primaryKeyColumns = new Set(
+        primaryKeyResult.rows.map((row) => row.column_name),
+      );
+      if (!primaryKeyColumns.has(primaryKeyColumn)) {
+        throw new BadRequestException(
+          `Column "${primaryKeyColumn}" is not a primary key of table "${tableName}"`,
+        );
+      }
+
+      const result = await tx.execute(
+        sql`UPDATE ${sql.identifier(databaseSchema)}.${sql.identifier(tableName)}
+            SET ${sql.join(setFragments, sql`, `)}
+            WHERE ${sql.identifier(primaryKeyColumn)} = ${primaryKeyValue}`,
+      );
+
+      const updatedRows = result.rowCount ?? 0;
+      if (updatedRows === 0) {
+        throw new NotFoundException(
+          `Row with ${primaryKeyColumn} = ${primaryKeyValue} not found in table "${tableName}"`,
+        );
+      }
+      if (updatedRows > 1) {
+        throw new BadRequestException(
+          `Expected to update 1 row but updated ${updatedRows} rows`,
+        );
+      }
+    });
   }
 }

@@ -4,7 +4,10 @@ import {
   retrieveTokenFromCookie,
 } from "@/libs/server-utils";
 import { COOKIE_KEYS } from "@fmbase/constants";
-import { OrganizationWithMeta } from "@fmbase/types";
+import {
+  OrganizationWithMeta,
+  OrganizationWithRole,
+} from "@fmbase/types";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
 
@@ -29,11 +32,13 @@ export async function retrieveMyOrganizationsFromApi(): Promise<
   }
 }
 
-export async function retrieveOrganizationsBySlugFromApi(slug: string) {
+export async function retrieveOrganizationsBySlugFromApi(
+  slug: string,
+): Promise<OrganizationWithRole> {
   await connection();
   const token = await retrieveTokenFromCookie();
   try {
-    const { data } = await apiClient.get<OrganizationWithMeta>(
+    const { data } = await apiClient.get<OrganizationWithRole>(
       `/organizations/${slug}`,
       {
         headers: {

@@ -21,6 +21,15 @@ interface AuthenticetedRequest extends Request {
   roleInThisOrg?: RoleInOrganization;
 }
 
+/**
+ * NestJS的设计模式中，Decorator 负责声明规则，Guard 负责执行规则。
+ * Guard 如何读取Decorator 设置的值？使用Reflector👇
+ * Reflector 是 NestJS 提供的一个工具，用于读取通过 SetMetadata 设置的元数据。
+ * context.getHandler() 返回正在处理请求的controller
+ * @example GET /organizations/google/settings -> OrganizationController.prototype.getSettings
+ * reflector.get() 是什么？
+ * 去当前 Controller Method 上面，寻找 key 为 ORG_ROLE_KEY 的 Metadata，并返回它的 value。
+ */
 @Injectable()
 export class OrganizationRoleGuard implements CanActivate {
   constructor(

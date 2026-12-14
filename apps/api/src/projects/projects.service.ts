@@ -12,6 +12,7 @@ import {
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import { CreateProjectDto } from './dto/project.dto.js';
 import { PROJECT_KEY_ROLES } from '@fmbase/constants';
+import type { Project, ProjectSummary } from '@fmbase/types';
 import { PgTransaction } from 'drizzle-orm/pg-core';
 
 @Injectable()
@@ -61,8 +62,12 @@ export class ProjectsService {
     );
   }
 
-  async getProjectsInorganization(orgSlug: string, userId: string) {
-    return await this.drizzleService.db
+  /** 列表接口只返回 ProjectSummary：不带 organizationId / databaseSchema / 任何密钥。 */
+  async getProjectsInorganization(
+    orgSlug: string,
+    userId: string,
+  ): Promise<ProjectSummary[]> {
+    const rows = await this.drizzleService.db
       .select({
         id: projects.id,
         name: projects.name,
@@ -82,15 +87,36 @@ export class ProjectsService {
         ),
       )
       .where(eq(organizations.slug, orgSlug));
+
+    return rows.map((row) => ({
+      ...row,
+      createdAt: row.createdAt.toISOString(),
+      updatedAt: row.updatedAt.toISOString(),
+    }));
   }
 
+  /**
+   * 详情接口对齐共享类型 Project。
+   * 显式列出字段而不是 select()：整行会带上 serviceRoleKey，
+   * 而 Project 故意不含它——密钥只留在后端。
+   */
   async getProjectsBySlug(
     orgSlug: string,
     projectSlug: string,
     userId: string,
-  ) {
+  ): Promise<Project> {
     const [row] = await this.drizzleService.db
-      .select()
+      .select({
+        id: projects.id,
+        organizationId: projects.organizationId,
+        name: projects.name,
+        slug: projects.slug,
+        databaseSchema: projects.databaseSchema,
+        projectUrl: projects.projectUrl,
+        anonymousApiKey: projects.anonymousApiKey,
+        createdAt: projects.createdAt,
+        updatedAt: projects.updatedAt,
+      })
       .from(projects)
       .innerJoin(organizations, eq(projects.organizationId, organizations.id))
       .innerJoin(
@@ -107,10 +133,18 @@ export class ProjectsService {
       .limit(1);
 
     if (!row) throw new NotFoundException('Project not found');
-    return row.projects;
+
+    return {
+      ...row,
+      createdAt: row.createdAt.toISOString(),
+      updatedAt: row.updatedAt.toISOString(),
+    };
   }
 
-  async createProject(orgSlug: string, dto: CreateProjectDto) {
+  async createProject(
+    orgSlug: string,
+    dto: CreateProjectDto,
+  ): Promise<Project> {
     const [organization] = await this.drizzleService.db
       .select()
       .from(organizations)
@@ -158,6 +192,18 @@ export class ProjectsService {
 
       return updatedProject;
     });
-    return updated;
+
+    // 同样不返回 serviceRoleKey，日期转成 ISO 字符串以符合共享类型 Project
+    return {
+      id: updated.id,
+      organizationId: updated.organizationId,
+      name: updated.name,
+      slug: updated.slug,
+      databaseSchema: updated.databaseSchema,
+      projectUrl: updated.projectUrl,
+      anonymousApiKey: updated.anonymousApiKey,
+      createdAt: updated.createdAt.toISOString(),
+      updatedAt: updated.updatedAt.toISOString(),
+    };
   }
 }

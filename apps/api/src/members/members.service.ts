@@ -10,14 +10,20 @@ import {
 } from '../db/schema/organizations.js';
 import { and, eq, isNull } from 'drizzle-orm';
 import { users } from '../db/schema/users.js';
+import type { OrganizationMemberWithUser } from '@fmbase/types';
 import { UpdateRoleInOrganizationDto } from './dto/member.dto.js';
 
 @Injectable()
 export class MembersService {
   constructor(private drizzleService: DrizzleService) {}
 
-  async getMembers(oSlug: string) {
-    return await this.drizzleService.db
+  /**
+   * 返回值显式对齐 @fmbase/types 的 OrganizationMemberWithUser：
+   * - user.avatarUrl 与共享类型同名（此前误写为 avatar，前端取不到）
+   * - createdAt 在这里就转成 ISO 字符串，与"过 JSON 一律 string"的约定一致
+   */
+  async getMembers(oSlug: string): Promise<OrganizationMemberWithUser[]> {
+    const rows = await this.drizzleService.db
       .select({
         id: organizationMembers.id,
         role: organizationMembers.role,
@@ -26,7 +32,7 @@ export class MembersService {
           id: users.id,
           name: users.name,
           email: users.email,
-          avatar: users.avatarUrl,
+          avatarUrl: users.avatarUrl,
         },
       })
       .from(organizationMembers)
@@ -41,6 +47,11 @@ export class MembersService {
           isNull(organizationMembers.removedAt),
         ),
       );
+
+    return rows.map((row) => ({
+      ...row,
+      createdAt: row.createdAt.toISOString(),
+    }));
   }
 
   async updateRole(

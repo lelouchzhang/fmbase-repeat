@@ -1,18 +1,18 @@
 import apiClient from "@/libs/axios";
 import { retrieveTokenFromCookie } from "@/libs/server-utils";
 import { COOKIE_KEYS } from "@fmbase/constants";
-import { Project } from "@fmbase/types";
+import { Project, ProjectSummary } from "@fmbase/types";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
 
 export async function retrieveProjectsFromApi(
   oSlug: string,
-): Promise<Project[]> {
+): Promise<ProjectSummary[]> {
   await connection();
   const token = await retrieveTokenFromCookie();
 
   try {
-    const { data } = await apiClient.get<Project[]>(
+    const { data } = await apiClient.get<ProjectSummary[]>(
       `/organizations/${oSlug}/projects`,
       {
         headers: {

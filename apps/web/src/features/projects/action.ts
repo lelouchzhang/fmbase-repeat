@@ -4,6 +4,7 @@ import { projectsServerSchema } from "./server.schema";
 import { z } from "zod";
 import { COOKIE_KEYS, PROJECTS_INTENT } from "@fmbase/constants";
 import apiClient from "@/libs/axios";
+import { isAxiosError } from "axios";
 import { revalidatePath } from "next/cache";
 
 export type ProjectsActionState = {
@@ -40,10 +41,10 @@ export async function projectsAction(
       }
     }
 
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  } catch (error: any) {
-    return {
-      error: error.response?.data?.message ?? "Something went wrong",
-    };
+  } catch (error) {
+    if (isAxiosError<{ message?: string }>(error)) {
+      return { error: error.response?.data?.message ?? "Something went wrong" };
+    }
+    return { error: "Something went wrong" };
   }
 }

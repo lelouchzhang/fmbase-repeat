@@ -8,6 +8,10 @@ import {
 } from '../db/schema/organizations.js';
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import { projects } from '../db/schema/projects.js';
+import type {
+  OrganizationWithMeta,
+  OrganizationWithRole,
+} from '@fmbase/types';
 import { CreateOrganizationDto } from './dto/organization.dto.js';
 
 @Injectable()
@@ -20,8 +24,8 @@ export class OrganizationsService {
     return `${base}-${suffix}`;
   }
 
-  async getMyOrganizations(userId: string) {
-    return await this.drizzleService.db
+  async getMyOrganizations(userId: string): Promise<OrganizationWithMeta[]> {
+    const rows = await this.drizzleService.db
       .select({
         id: organizations.id,
         name: organizations.name,
@@ -50,9 +54,22 @@ export class OrganizationsService {
         ),
       )
       .groupBy(organizations.id, organizationMembers.role);
+
+    return rows.map((row) => ({
+      ...row,
+      createdAt: row.createdAt.toISOString(),
+      updatedAt: row.updatedAt.toISOString(),
+    }));
   }
 
-  async getOrganizationBySlug(slug: string, userId: string) {
+  /**
+   * 详情接口不返回 membersCount / projectsCount，
+   * 因此对齐的是 OrganizationWithRole 而不是列表用的 OrganizationWithMeta。
+   */
+  async getOrganizationBySlug(
+    slug: string,
+    userId: string,
+  ): Promise<OrganizationWithRole | undefined> {
     const [row] = await this.drizzleService.db
       .select({
         id: organizations.id,
@@ -73,7 +90,14 @@ export class OrganizationsService {
       )
       .where(eq(organizations.slug, slug))
       .limit(1);
-    return row;
+
+    if (!row) return undefined;
+
+    return {
+      ...row,
+      createdAt: row.createdAt.toISOString(),
+      updatedAt: row.updatedAt.toISOString(),
+    };
   }
 
   // 事务：all-or-nothing，串行，一起通过或一起回滚。tx 本身不是事务，也不是连接。它是一个**事务对象**，内部持有一个"指向当前事务所用的那条数据库连接"的引用，并暴露了 .insert() / .select() 等方法。

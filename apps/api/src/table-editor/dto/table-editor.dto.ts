@@ -1,8 +1,8 @@
 import { DATA_TYPE } from '@fmbase/constants';
 import type {
-  CreateTableDefinition,
-  DataTypes,
-  NewColumnDefinition,
+  CreateTableInput,
+  DataType,
+  NewColumnInput,
 } from '@fmbase/types';
 import {
   IsArray,
@@ -13,13 +13,13 @@ import {
   ValidateNested,
 } from 'class-validator';
 
-export class CreateColumnDto implements NewColumnDefinition {
+export class CreateColumnDto implements NewColumnInput {
   @IsString()
   @MinLength(1)
   name: string;
 
   @IsIn(DATA_TYPE)
-  type: DataTypes;
+  type: DataType;
 
   @IsBoolean()
   isNullable: boolean;
@@ -37,7 +37,7 @@ export class CreateColumnDto implements NewColumnDefinition {
   foreignKeyColumn?: string;
 }
 
-export class CreateTableDto implements CreateTableDefinition {
+export class CreateTableDto implements CreateTableInput {
   @IsString()
   @MinLength(1)
   name: string;

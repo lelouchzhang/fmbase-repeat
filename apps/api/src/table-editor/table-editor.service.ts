@@ -8,7 +8,7 @@ import { and, eq, sql, type SQL } from 'drizzle-orm';
 import { DrizzleService } from '../db/drizzle.service.js';
 import type {
   ColumnDefinition,
-  DataTypes,
+  DataType,
   TableDefinition,
   TableRows,
 } from '@fmbase/types';
@@ -17,7 +17,7 @@ import { organizations } from '../db/schema/organizations.js';
 import { CreateTableDto } from './dto/table-editor.dto.js';
 import { AddColumnDto } from './dto/alter-table.dto.js';
 
-const PG_TYPE_TO_DATA_TYPE: Record<string, DataTypes> = {
+const PG_TYPE_TO_DATA_TYPE: Record<string, DataType> = {
   text: 'text',
   'character varying': 'text',
   integer: 'integer',
@@ -39,7 +39,7 @@ const DATA_TYPE_TO_PG_TYPE = {
   uuid: 'UUID',
   jsonb: 'JSONB',
   numeric: 'NUMERIC',
-} satisfies Record<DataTypes, string>;
+} satisfies Record<DataType, string>;
 
 /** 允许原样透传的默认值函数白名单 */
 const DEFAULT_FUNCTIONS = /^(now\(\)|gen_random_uuid\(\)|current_timestamp)$/i;
@@ -54,7 +54,7 @@ export class TableEditorService {
   // utils
   /**
    * @description sql.identifier 只负责加引号，不防注入，
-   * 所以所有来自请求的标识符都要先过这一关
+   * 允许字母、数字、下划线且不能以数字开头
    */
   private assertSafeIdentifier(name: string, label: string): void {
     if (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(name)) {
@@ -62,11 +62,11 @@ export class TableEditorService {
     }
   }
 
-  private mapPgTypeToDataType(pgType: string): DataTypes {
+  private mapPgTypeToDataType(pgType: string): DataType {
     return PG_TYPE_TO_DATA_TYPE[pgType] ?? 'text';
   }
 
-  private mapDataTypeToPgType(type: DataTypes): string {
+  private mapDataTypeToPgType(type: DataType): string {
     return DATA_TYPE_TO_PG_TYPE[type];
   }
 
@@ -79,7 +79,7 @@ export class TableEditorService {
    * PostgreSQL 不接受占位参数，所以默认值只能内联成字面量；
    * 因此这里对每种类型做白名单校验，避免 defaultValue 变成注入入口
    */
-  private formatDefaultValue(value: string, type: DataTypes): string {
+  private formatDefaultValue(value: string, type: DataType): string {
     const trimmed = value.trim();
     if (!trimmed) return '';
 
@@ -111,7 +111,6 @@ export class TableEditorService {
 
   /**
    * @description PG中，database > schema > table> column > index > constraint(约束)
-   * 是其余公开方法的起点。
    * @returns {Promise<string>} databaseSchema
    * 相当于project的命名空间，每个组织的每个project只有最多一个databaseSchema，其中又存放着多个table。
    */

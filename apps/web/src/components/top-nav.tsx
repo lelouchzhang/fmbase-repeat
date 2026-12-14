@@ -1,6 +1,6 @@
 "use client";
 
-import { Project } from "@fmbase/types";
+import { ProjectSummary } from "@fmbase/types";
 import { useParams } from "next/navigation";
 import { SidebarTrigger } from "./ui/sidebar";
 import { Separator } from "./ui/separator";
@@ -16,7 +16,7 @@ import { Check, ChevronsUpDown } from "lucide-react";
 import Link from "next/link";
 
 interface TopNavProps {
-  projects: Project[];
+  projects: ProjectSummary[];
 }
 
 export function TopNav({ projects }: TopNavProps) {

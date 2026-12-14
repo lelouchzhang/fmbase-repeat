@@ -13,24 +13,19 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { signout } from "@/features/auth/signout";
+import type { AcceptInviteInput, InvitePayload } from "@fmbase/types";
 
 const INVITE_TOKEN_KEY = "fmbase_invite_token";
 const API_URL = process.env.NEXT_PUBLIC_API_URL;
 
-type InviteInfo = {
-  email: string;
-  organizationId: string;
-  organizationName: string;
-};
-
-function decodeInviteToken(token: string): InviteInfo | null {
+function decodeInviteToken(token: string): InvitePayload | null {
   try {
     const payload = token.split(".")[1];
     const json = JSON.parse(
       atob(payload.replace(/-/g, "+").replace(/_/g, "/")),
-    ) as Partial<InviteInfo>;
+    ) as Partial<InvitePayload>;
     if (!json.email || !json.organizationName) return null;
-    return json as InviteInfo;
+    return json as InvitePayload;
   } catch {
     return null;
   }
@@ -48,7 +43,7 @@ function InviteCard() {
   const router = useRouter();
   const searchParams = useSearchParams();
 
-  const [inviteInfo, setInviteInfo] = useState<InviteInfo | null>(null);
+  const [inviteInfo, setInviteInfo] = useState<InvitePayload | null>(null);
   const [currentEmail, setCurrentEmail] = useState<string | null>(null);
   const [checkingAuth, setCheckingAuth] = useState(true);
   const [accepting, setAccepting] = useState(false);
@@ -110,11 +105,12 @@ function InviteCard() {
     setAccepting(true);
     setError(null);
     try {
+      const body: AcceptInviteInput = { token };
       const res = await fetch(`${API_URL}/organizations/invites/accept`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
-        body: JSON.stringify({ token }),
+        body: JSON.stringify(body),
       });
       if (!res.ok) {
         const body = await res.json().catch(() => null);

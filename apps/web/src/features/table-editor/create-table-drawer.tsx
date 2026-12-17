@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useEffect } from "react";
+import { startTransition, useActionState, useEffect } from "react";
 import { Controller, useFieldArray, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -120,7 +120,7 @@ export function CreateTableDrawer({
           action={formAction}
           noValidate
           onSubmitCapture={async (e) => {
-            const formEl = e.currentTarget;
+            e.preventDefault();
 
             const ok = await form.trigger(undefined, { shouldFocus: true });
             if (!ok) {
@@ -129,23 +129,15 @@ export function CreateTableDrawer({
             }
 
             const values = form.getValues();
-            const nameInput = formEl.elements.namedItem(
-              "name",
-            ) as HTMLInputElement;
-            const columnsInput = formEl.elements.namedItem(
-              "columns",
-            ) as HTMLInputElement;
+            const formData = new FormData();
+            formData.set("intent", TABLE_EDITOR_INTENT.CREATE_TABLE);
+            formData.set("name", values.name);
+            formData.set("columns", JSON.stringify(values.columns));
 
-            if (nameInput) nameInput.value = values.name;
-            if (columnsInput) {
-              columnsInput.value = JSON.stringify(values.columns);
-            }
+            startTransition(() => formAction(formData));
           }}
           className="flex min-h-0 flex-1 flex-col overflow-hidden"
         >
-          <input type="hidden" name="name" defaultValue="" />
-          <input type="hidden" name="columns" defaultValue="[]" />
-
           <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-6 py-4">
             <div className="space-y-6">
               <FieldGroup>

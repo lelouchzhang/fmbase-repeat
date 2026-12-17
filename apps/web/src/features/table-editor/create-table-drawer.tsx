@@ -122,11 +122,7 @@ export function CreateTableDrawer({
           onSubmitCapture={async (e) => {
             e.preventDefault();
 
-            const ok = await form.trigger(undefined, { shouldFocus: true });
-            if (!ok) {
-              e.preventDefault();
-              return;
-            }
+            await form.trigger(undefined, { shouldFocus: true });
 
             const values = form.getValues();
             const formData = new FormData();

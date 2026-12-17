@@ -4,10 +4,12 @@ import type {
   DataType,
   NewColumnInput,
 } from '@fmbase/types';
+import { Type } from 'class-transformer';
 import {
   IsArray,
   IsBoolean,
   IsIn,
+  IsOptional,
   IsString,
   MinLength,
   ValidateNested,
@@ -27,12 +29,15 @@ export class CreateColumnDto implements NewColumnInput {
   @IsBoolean()
   isPrimaryKey: boolean;
 
+  @IsOptional()
   @IsString()
   defaultValue?: string;
 
+  @IsOptional()
   @IsString()
   foreignKeyTable?: string;
 
+  @IsOptional()
   @IsString()
   foreignKeyColumn?: string;
 }
@@ -44,5 +49,6 @@ export class CreateTableDto implements CreateTableInput {
 
   @IsArray()
   @ValidateNested({ each: true })
+  @Type(() => CreateColumnDto)
   columns: CreateColumnDto[];
 }

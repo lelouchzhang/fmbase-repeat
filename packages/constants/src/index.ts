@@ -61,3 +61,25 @@ export const TABLE_EDITOR_INTENT = {
 
 export type TableEditorIntent =
   (typeof TABLE_EDITOR_INTENT)[keyof typeof TABLE_EDITOR_INTENT];
+
+// api_docs
+export const RESERVED_QUERY_PARAMS = new Set([
+  "select",
+  "order",
+  "limit",
+  "offset",
+]);
+
+export const FILTER_OPERATORS = {
+  eq: "=",
+  neq: "!=",
+  gt: ">",
+  lt: "<",
+  gte: ">=",
+  lte: "<=",
+  like: "LIKE",
+  ilike: "ILIKE",
+  is: "IS",
+} as const;
+
+export type FilterOperator = keyof typeof FILTER_OPERATORS;

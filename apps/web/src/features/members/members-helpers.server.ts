@@ -1,8 +1,8 @@
 import apiClient from "@/libs/axios";
+import { handleApiFailure } from "@/libs/api-failure.server";
 import { retrieveTokenFromCookie } from "@/libs/server-utils";
 import { COOKIE_KEYS } from "@fmbase/constants";
 import { OrganizationMemberWithUser } from "@fmbase/types";
-import { redirect } from "next/navigation";
 import { connection } from "next/server";
 
 export async function retrieveMembersFromApi(
@@ -21,7 +21,7 @@ export async function retrieveMembersFromApi(
       },
     );
     return data;
-  } catch {
-    redirect("/organizations");
+  } catch (error) {
+    return await handleApiFailure(error);
   }
 }

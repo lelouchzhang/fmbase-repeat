@@ -6,15 +6,26 @@ import {
   NewColumnInput,
 } from "@fmbase/types";
 
-export const createColumnSchema = z.object({
-  name: z.string().min(1, "required"),
-  type: z.enum(DATA_TYPE),
-  isNullable: z.boolean(),
-  isPrimaryKey: z.boolean(),
-  defaultValue: z.string().optional(),
-  foreignKeyTable: z.string().optional(),
-  foreignKeyColumn: z.string().optional(),
-}) satisfies z.ZodType<NewColumnInput>;
+const hasValue = (value?: string) => value !== undefined && value.trim() !== "";
+
+export const createColumnSchema = z
+  .object({
+    name: z.string().min(1, "required"),
+    type: z.enum(DATA_TYPE),
+    isNullable: z.boolean(),
+    isPrimaryKey: z.boolean(),
+    defaultValue: z.string().optional(),
+    foreignKeyTable: z.string().optional(),
+    foreignKeyColumn: z.string().optional(),
+  })
+  .refine(
+    (column) =>
+      hasValue(column.foreignKeyTable) === hasValue(column.foreignKeyColumn),
+    {
+      message: "Foreign key table and column must be filled together",
+      path: ["foreignKeyColumn"],
+    },
+  ) satisfies z.ZodType<NewColumnInput>;
 
 export const createTableSchema = z.object({
   name: z.string().min(1, "name is required"),

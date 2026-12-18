@@ -4,14 +4,17 @@ import type {
   DataType,
   NewColumnInput,
 } from '@fmbase/types';
+import { Type } from 'class-transformer';
 import {
   IsArray,
   IsBoolean,
   IsIn,
+  IsOptional,
   IsString,
   MinLength,
   ValidateNested,
 } from 'class-validator';
+import { IsPairedWith } from '../../common/decorators/is-paired-with.decorator.js';
 
 export class CreateColumnDto implements NewColumnInput {
   @IsString()
@@ -27,13 +30,14 @@ export class CreateColumnDto implements NewColumnInput {
   @IsBoolean()
   isPrimaryKey: boolean;
 
+  @IsOptional()
   @IsString()
   defaultValue?: string;
 
-  @IsString()
+  @IsPairedWith('foreignKeyColumn')
   foreignKeyTable?: string;
 
-  @IsString()
+  @IsPairedWith('foreignKeyTable')
   foreignKeyColumn?: string;
 }
 
@@ -44,5 +48,6 @@ export class CreateTableDto implements CreateTableInput {
 
   @IsArray()
   @ValidateNested({ each: true })
+  @Type(() => CreateColumnDto)
   columns: CreateColumnDto[];
 }

@@ -80,6 +80,7 @@ export interface Project {
   databaseSchema: string;
   projectUrl: string;
   anonymousApiKey: string;
+  // serviceRoleKey: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -234,4 +235,28 @@ export interface InvitePayload {
   email: string;
   organizationId: string;
   organizationName: string;
+}
+
+// API DOCS未分类
+export interface ProjectApiEndpoint {
+  method: "GET" | "POST" | "PATCH" | "DELETE";
+  path: string;
+  description: string;
+  example: string;
+}
+
+export interface ProjectApiDocs {
+  projectUrl: string;
+  anonKey: string;
+  // serviceRoleKey: string;
+  tables: {
+    name: string;
+    endpoints: ProjectApiEndpoint[];
+  }[];
+}
+
+export interface ProjectBySlugResponse {
+  projects: Project;
+  organizations: Organization;
+  organizationMembers: OrganizationMember;
 }

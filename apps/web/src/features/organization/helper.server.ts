@@ -1,14 +1,11 @@
 import apiClient from "@/libs/axios";
-import {
-  getLoginRedirectTarget,
-  retrieveTokenFromCookie,
-} from "@/libs/server-utils";
+import { handleApiFailure } from "@/libs/api-failure.server";
+import { retrieveTokenFromCookie } from "@/libs/server-utils";
 import { COOKIE_KEYS } from "@fmbase/constants";
 import {
   OrganizationWithMeta,
   OrganizationWithRole,
 } from "@fmbase/types";
-import { redirect } from "next/navigation";
 import { connection } from "next/server";
 
 export async function retrieveMyOrganizationsFromApi(): Promise<
@@ -27,8 +24,8 @@ export async function retrieveMyOrganizationsFromApi(): Promise<
       },
     );
     return data;
-  } catch {
-    redirect(await getLoginRedirectTarget());
+  } catch (error) {
+    return await handleApiFailure(error);
   }
 }
 
@@ -48,7 +45,7 @@ export async function retrieveOrganizationsBySlugFromApi(
       },
     );
     return data;
-  } catch {
-    redirect(await getLoginRedirectTarget());
+  } catch (error) {
+    return await handleApiFailure(error);
   }
 }

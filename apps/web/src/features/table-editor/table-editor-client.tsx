@@ -476,17 +476,20 @@ function TableListPanel({
             <div
               key={table}
               className={cn(
-                "flex cursor-pointer items-center justify-between px-3 py-2",
+                "flex items-center justify-between px-3 py-2",
                 activeTable === table
                   ? "bg-accent text-accent-foreground"
                   : "hover:bg-accent/50",
               )}
-              onClick={() => void onOpenTable(table)}
             >
-              <div className="flex min-w-0 items-center gap-2">
+              <button
+                type="button"
+                className="flex min-w-0 flex-1 items-center gap-2 rounded-sm text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                onClick={() => void onOpenTable(table)}
+              >
                 <Table2 size={14} className="shrink-0 text-muted-foreground" />
                 <span className="truncate text-sm">{table}</span>
-              </div>
+              </button>
 
               {activeTable === table && (
                 <DropdownMenu>
@@ -588,23 +591,27 @@ function EditorMainPanel({
           <div
             key={tab.tableName}
             className={cn(
-              "flex h-9 shrink-0 cursor-pointer items-center gap-1.5 border-r border-border px-3 text-sm",
+              "flex h-9 shrink-0 items-center border-r border-border text-sm",
               activeTab === tab.tableName
                 ? "bg-background text-foreground"
                 : "bg-muted/40 text-muted-foreground hover:bg-muted",
             )}
-            onClick={() => onSelectTab(tab.tableName)}
           >
-            <Table2 size={12} />
-            <span className="max-w-32 truncate sm:max-w-none">
-              {tab.tableName}
-            </span>
             <button
-              onClick={(e) => {
-                e.stopPropagation();
-                onCloseTab(tab.tableName);
-              }}
-              className="ml-1 hover:text-foreground"
+              type="button"
+              className="flex h-full items-center gap-1.5 pl-3 pr-1.5 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+              onClick={() => onSelectTab(tab.tableName)}
+            >
+              <Table2 size={12} />
+              <span className="max-w-32 truncate sm:max-w-none">
+                {tab.tableName}
+              </span>
+            </button>
+            <button
+              type="button"
+              aria-label={`Close ${tab.tableName}`}
+              onClick={() => onCloseTab(tab.tableName)}
+              className="mr-2 rounded-sm p-0.5 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <X size={10} />
             </button>
@@ -735,50 +742,48 @@ function DataGrid({
   });
 
   return (
-    <div className="flex flex-col flex-1 overflow-hidden">
-      <ScrollArea className="flex-1">
-        <Table>
-          <TableHeader className="sticky top-0 bg-background z-10">
-            {table.getHeaderGroups().map((headerGroup) => (
-              <TableRow key={headerGroup.id}>
-                {headerGroup.headers.map((header) => (
-                  <TableHead
-                    key={header.id}
-                    className={cn(
-                      "border-r border-border text-xs",
-                      header.column.id === "add-column" &&
-                        "sticky right-0 z-20 w-12 min-w-12 border-l border-border bg-background p-0 text-center",
-                    )}
-                  >
-                    {flexRender(
-                      header.column.columnDef.header,
-                      header.getContext(),
-                    )}
-                  </TableHead>
-                ))}
-              </TableRow>
-            ))}
-          </TableHeader>
-          <TableBody>
-            {table.getRowModel().rows.map((row) => (
-              <TableRow key={row.id} className="group">
-                {row.getAllCells().map((cell) => (
-                  <TableCell
-                    key={cell.id}
-                    className={cn(
-                      "border-r border-border py-1.5",
-                      cell.column.id === "add-column" &&
-                        "sticky right-0 z-10 w-12 min-w-12 border-l border-border bg-background p-0",
-                    )}
-                  >
-                    {flexRender(cell.column.columnDef.cell, cell.getContext())}
-                  </TableCell>
-                ))}
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </ScrollArea>
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+      <Table containerClassName="min-h-0 flex-1 overflow-auto">
+        <TableHeader className="sticky top-0 z-10 bg-background">
+          {table.getHeaderGroups().map((headerGroup) => (
+            <TableRow key={headerGroup.id}>
+              {headerGroup.headers.map((header) => (
+                <TableHead
+                  key={header.id}
+                  className={cn(
+                    "border-r border-border text-xs",
+                    header.column.id === "add-column" &&
+                      "sticky right-0 z-20 w-12 min-w-12 border-l border-border bg-background p-0 text-center",
+                  )}
+                >
+                  {flexRender(
+                    header.column.columnDef.header,
+                    header.getContext(),
+                  )}
+                </TableHead>
+              ))}
+            </TableRow>
+          ))}
+        </TableHeader>
+        <TableBody>
+          {table.getRowModel().rows.map((row) => (
+            <TableRow key={row.id} className="group">
+              {row.getAllCells().map((cell) => (
+                <TableCell
+                  key={cell.id}
+                  className={cn(
+                    "border-r border-border py-1.5",
+                    cell.column.id === "add-column" &&
+                      "sticky right-0 z-10 w-12 min-w-12 border-l border-border bg-background p-0",
+                  )}
+                >
+                  {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                </TableCell>
+              ))}
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
 
       <div className="flex items-center justify-between px-4 py-2 border-t border-border text-xs text-muted-foreground shrink-0">
         <span>

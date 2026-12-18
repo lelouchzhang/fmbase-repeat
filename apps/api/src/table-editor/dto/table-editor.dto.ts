@@ -14,6 +14,7 @@ import {
   MinLength,
   ValidateNested,
 } from 'class-validator';
+import { IsPairedWith } from '../../common/decorators/is-paired-with.decorator.js';
 
 export class CreateColumnDto implements NewColumnInput {
   @IsString()
@@ -33,12 +34,10 @@ export class CreateColumnDto implements NewColumnInput {
   @IsString()
   defaultValue?: string;
 
-  @IsOptional()
-  @IsString()
+  @IsPairedWith('foreignKeyColumn')
   foreignKeyTable?: string;
 
-  @IsOptional()
-  @IsString()
+  @IsPairedWith('foreignKeyTable')
   foreignKeyColumn?: string;
 }
 

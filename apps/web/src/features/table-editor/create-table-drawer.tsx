@@ -1,6 +1,6 @@
 "use client";
 
-import { startTransition, useActionState, useEffect } from "react";
+import { startTransition, useActionState, useEffect, useRef } from "react";
 import { Controller, useFieldArray, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -61,6 +61,8 @@ export function CreateTableDrawer({
 }: CreateTableDrawerProps) {
   const boundAction = tableEditorAction.bind(null, { oSlug, pSlug });
   const [state, formAction, isPending] = useActionState(boundAction, {});
+  // 每个新的 action 成功结果只消费一次，避免重渲染或重新打开抽屉时重放旧结果
+  const handledStateRef = useRef<typeof state | null>(null);
 
   const form = useForm<CreateTableValues>({
     resolver: zodResolver(createTableSchema),
@@ -92,11 +94,13 @@ export function CreateTableDrawer({
   });
 
   useEffect(() => {
-    if (state.success && state.tableName && open) {
-      onCreated(state.tableName);
-      form.reset();
-    }
-  }, [state.success, state.tableName, open, onCreated, form]);
+    if (!state.success || !state.tableName) return;
+    if (handledStateRef.current === state) return;
+
+    handledStateRef.current = state;
+    onCreated(state.tableName);
+    form.reset();
+  }, [state, onCreated, form]);
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -122,7 +126,10 @@ export function CreateTableDrawer({
           onSubmitCapture={async (e) => {
             e.preventDefault();
 
-            await form.trigger(undefined, { shouldFocus: true });
+            const isValid = await form.trigger(undefined, {
+              shouldFocus: true,
+            });
+            if (!isValid) return;
 
             const values = form.getValues();
             const formData = new FormData();
@@ -189,6 +196,7 @@ export function CreateTableDrawer({
                         key={field.id}
                         index={index}
                         control={form.control}
+                        setValue={form.setValue}
                         existingTables={existingTables}
                         canRemove={fields.length > 1}
                         onRemove={() => remove(index)}
@@ -204,6 +212,7 @@ export function CreateTableDrawer({
                       key={field.id}
                       index={index}
                       control={form.control}
+                      setValue={form.setValue}
                       existingTables={existingTables}
                       canRemove={fields.length > 1}
                       onRemove={() => remove(index)}
@@ -261,12 +270,14 @@ export function CreateTableDrawer({
 function ColumnRowDesktop({
   index,
   control,
+  setValue,
   existingTables,
   canRemove,
   onRemove,
 }: {
   index: number;
   control: ReturnType<typeof useForm<CreateTableValues>>["control"];
+  setValue: ReturnType<typeof useForm<CreateTableValues>>["setValue"];
   existingTables: string[];
   canRemove: boolean;
   onRemove: () => void;
@@ -295,6 +306,7 @@ function ColumnRowDesktop({
       <ColumnFkTableSelect
         index={index}
         control={control}
+        setValue={setValue}
         existingTables={existingTables}
       />
       <ColumnFkColumnInput index={index} control={control} />
@@ -316,12 +328,14 @@ function ColumnRowDesktop({
 function ColumnRowMobile({
   index,
   control,
+  setValue,
   existingTables,
   canRemove,
   onRemove,
 }: {
   index: number;
   control: ReturnType<typeof useForm<CreateTableValues>>["control"];
+  setValue: ReturnType<typeof useForm<CreateTableValues>>["setValue"];
   existingTables: string[];
   canRemove: boolean;
   onRemove: () => void;
@@ -388,6 +402,7 @@ function ColumnRowMobile({
           <ColumnFkTableSelect
             index={index}
             control={control}
+            setValue={setValue}
             existingTables={existingTables}
           />
         </div>
@@ -477,10 +492,12 @@ function ColumnCheckbox({
 function ColumnFkTableSelect({
   index,
   control,
+  setValue,
   existingTables,
 }: {
   index: number;
   control: ReturnType<typeof useForm<CreateTableValues>>["control"];
+  setValue: ReturnType<typeof useForm<CreateTableValues>>["setValue"];
   existingTables: string[];
 }) {
   return (
@@ -490,7 +507,16 @@ function ColumnFkTableSelect({
       render={({ field }) => (
         <Select
           value={field.value ?? ""}
-          onValueChange={(v) => field.onChange(v === "__none__" ? "" : v)}
+          onValueChange={(v) => {
+            const nextTable = v === "__none__" ? "" : v;
+            field.onChange(nextTable);
+            if (!nextTable) {
+              setValue(`columns.${index}.foreignKeyColumn`, "", {
+                shouldDirty: true,
+                shouldValidate: true,
+              });
+            }
+          }}
         >
           <SelectTrigger className="h-8 w-full min-w-0 text-xs">
             <SelectValue placeholder="None" />
@@ -520,12 +546,16 @@ function ColumnFkColumnInput({
     <Controller
       name={`columns.${index}.foreignKeyColumn`}
       control={control}
-      render={({ field }) => (
-        <Input
-          {...field}
-          className="h-8 w-full min-w-0 font-mono text-xs"
-          placeholder="id"
-        />
+      render={({ field, fieldState }) => (
+        <Field data-invalid={fieldState.invalid} className="min-w-0">
+          <Input
+            {...field}
+            className="h-8 w-full min-w-0 font-mono text-xs"
+            placeholder="id"
+            aria-invalid={fieldState.invalid}
+          />
+          {fieldState.invalid && <FieldError errors={[fieldState.error]} />}
+        </Field>
       )}
     />
   );

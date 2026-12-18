@@ -64,4 +64,55 @@ describe('CreateTableDto validation', () => {
       ),
     ).rejects.toThrow();
   });
+
+  describe('foreign key pair validation', () => {
+    const makeBody = (foreignKey: Record<string, unknown>) => ({
+      name: 'example',
+      columns: [
+        {
+          name: 'user_id',
+          type: 'bigint',
+          isNullable: false,
+          isPrimaryKey: false,
+          ...foreignKey,
+        },
+      ],
+    });
+
+    const validate = (foreignKey: Record<string, unknown>) =>
+      pipe.transform(makeBody(foreignKey), {
+        type: 'body',
+        metatype: CreateTableDto,
+      });
+
+    it('accepts when both foreign key fields are omitted', async () => {
+      await expect(validate({})).resolves.toBeInstanceOf(CreateTableDto);
+    });
+
+    it('accepts when both foreign key fields are empty strings', async () => {
+      await expect(
+        validate({ foreignKeyTable: '', foreignKeyColumn: '' }),
+      ).resolves.toBeInstanceOf(CreateTableDto);
+    });
+
+    it('accepts when both foreign key fields have values', async () => {
+      await expect(
+        validate({ foreignKeyTable: 'users', foreignKeyColumn: 'id' }),
+      ).resolves.toBeInstanceOf(CreateTableDto);
+    });
+
+    it('rejects when only foreignKeyTable has a value', async () => {
+      await expect(
+        validate({ foreignKeyTable: 'users', foreignKeyColumn: '' }),
+      ).rejects.toThrow();
+      await expect(validate({ foreignKeyTable: 'users' })).rejects.toThrow();
+    });
+
+    it('rejects when only foreignKeyColumn has a value', async () => {
+      await expect(
+        validate({ foreignKeyTable: '', foreignKeyColumn: 'id' }),
+      ).rejects.toThrow();
+      await expect(validate({ foreignKeyColumn: 'id' })).rejects.toThrow();
+    });
+  });
 });

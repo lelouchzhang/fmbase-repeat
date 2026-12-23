@@ -24,8 +24,6 @@ type ProjectKeyRequest = ExpressRequest & {
   projectKey?: Partial<ProjectKeyPayload>;
 };
 
-type RowKey = string | Record<string, unknown>;
-
 @UseGuards(ProjectKeyGuard)
 @Controller('projects/:projectSlug/rest')
 export class ProjectApisController {
@@ -54,28 +52,6 @@ export class ProjectApisController {
     }
 
     return payload;
-  }
-
-  private resolveRowKey(id: string): RowKey {
-    if (!id.startsWith('{')) {
-      return id;
-    }
-
-    try {
-      const parsed: unknown = JSON.parse(id);
-      if (
-        parsed !== null &&
-        typeof parsed === 'object' &&
-        !Array.isArray(parsed)
-      ) {
-        return parsed as Record<string, unknown>;
-      }
-    } catch {
-      // 解析失败, 原样返回
-      return id;
-    }
-
-    return id;
   }
 
   @Get(':table')
@@ -123,7 +99,7 @@ export class ProjectApisController {
       projectId,
       projectSlug,
       tableName,
-      this.resolveRowKey(id),
+      id,
       body,
     );
   }
@@ -140,7 +116,7 @@ export class ProjectApisController {
       projectId,
       projectSlug,
       tableName,
-      this.resolveRowKey(id),
+      id,
     );
   }
 }

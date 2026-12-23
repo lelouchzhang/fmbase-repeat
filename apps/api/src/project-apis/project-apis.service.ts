@@ -30,8 +30,28 @@ function assertSafeIdentifier(name: string, label: string): void {
   }
 }
 
-function formatLiteral(value: unknown): SQL {
+const JSON_COLUMN_TYPES = new Set(['json', 'jsonb']);
+
+function formatLiteral(value: unknown, columnType?: string): SQL {
   if (value === null || value === undefined) return sql`NULL`;
+
+  // json/jsonb 列：任何值都按 JSON 序列化，标量保留其 JSON 类型
+  // （字符串会被序列化为 JSON 字符串，布尔值为 true/false，而不是 SQL 文本或 TRUE/FALSE）
+  if (columnType !== undefined && JSON_COLUMN_TYPES.has(columnType)) {
+    if (typeof value === 'number' && !Number.isFinite(value)) {
+      throw new BadRequestException(
+        `Unsupported column value: ${String(value)}`,
+      );
+    }
+
+    const serialized = JSON.stringify(value);
+    if (serialized === undefined) {
+      throw new BadRequestException(
+        `Unsupported column value of type: ${typeof value}`,
+      );
+    }
+    return sql`${serialized}::jsonb`;
+  }
 
   if (typeof value === 'boolean') {
     return value ? sql`TRUE` : sql`FALSE`;
@@ -63,9 +83,40 @@ function formatLiteral(value: unknown): SQL {
   );
 }
 
+// 路径参数 :id 的解析约定：单列主键一律按原始字符串处理（即使内容是合法 JSON 对象文本也不转换）；
+// 只有复合主键表才接受 JSON 对象形式的编码，用于携带多个主键列的值。
+/**
+ * @version 1.0.6
+ * 复合键 JSON 直接放路径段里是个可用但脆弱的约定：客户端必须正确 URL 编码 {、"、/ 等字符，部分代理或客户端处理不当时会出问题。如果 API 契约还没冻结，更稳妥的是复合键走查询参数或请求体，或改用 base64url 编码的 JSON；若保持现状，建议在接口文档里明确写出该约定。
+ */
+function resolveRowKeyParam(
+  primaryKeyColumns: string[],
+  id: string,
+): string | Record<string, unknown> {
+  if (primaryKeyColumns.length === 1) {
+    return id;
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(id);
+  } catch {
+    parsed = undefined;
+  }
+
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new BadRequestException(
+      `Table has a composite primary key (${primaryKeyColumns.join(', ')}); provide row key values as a JSON object`,
+    );
+  }
+
+  return parsed as Record<string, unknown>;
+}
+
 function buildPrimaryKeyWhere(
   primaryKeyColumns: string[],
   rowKey: string | Record<string, unknown>,
+  columnTypes: Map<string, string>,
 ): SQL {
   if (typeof rowKey === 'string') {
     if (primaryKeyColumns.length !== 1) {
@@ -74,7 +125,8 @@ function buildPrimaryKeyWhere(
       );
     }
 
-    return sql`${sql.identifier(primaryKeyColumns[0])} = ${formatLiteral(rowKey)}`;
+    const column = primaryKeyColumns[0];
+    return sql`${sql.identifier(column)} = ${formatLiteral(rowKey, columnTypes.get(column))}`;
   }
 
   const clauses = primaryKeyColumns.map((column) => {
@@ -84,7 +136,7 @@ function buildPrimaryKeyWhere(
       );
     }
 
-    return sql`${sql.identifier(column)} = ${formatLiteral(rowKey[column])}`;
+    return sql`${sql.identifier(column)} = ${formatLiteral(rowKey[column], columnTypes.get(column))}`;
   });
 
   return sql.join(clauses, sql` AND `);
@@ -142,6 +194,23 @@ export class ProjectApisService {
     return primaryKeyColumns;
   }
 
+  private async getColumnTypes(
+    schema: string,
+    tableName: string,
+  ): Promise<Map<string, string>> {
+    const result = await this.drizzleService.db.execute<{
+      column_name: string;
+      data_type: string;
+    }>(
+      sql`SELECT column_name, data_type
+          FROM information_schema.columns
+          WHERE table_schema = ${schema}
+            AND table_name = ${tableName}`,
+    );
+
+    return new Map(result.rows.map((row) => [row.column_name, row.data_type]));
+  }
+
   async getRows(
     projectId: string,
     projectSlug: string,
@@ -184,6 +253,7 @@ export class ProjectApisService {
   ): Promise<TableRow> {
     assertSafeIdentifier(tableName, 'table name');
     const schema = await this.resolveProjectSchema(projectId, projectSlug);
+    const columnTypes = await this.getColumnTypes(schema, tableName);
 
     const entries = Object.entries(body);
     if (entries.length === 0) {
@@ -197,7 +267,9 @@ export class ProjectApisService {
       sql`, `,
     );
     const values = sql.join(
-      entries.map(([, value]) => formatLiteral(value)),
+      entries.map(([column, value]) =>
+        formatLiteral(value, columnTypes.get(column)),
+      ),
       sql`, `,
     );
 
@@ -213,7 +285,7 @@ export class ProjectApisService {
     projectId: string,
     projectSlug: string,
     tableName: string,
-    rowKey: string | Record<string, unknown>,
+    rowKey: string,
     body: Record<string, unknown>,
   ): Promise<TableRow> {
     assertSafeIdentifier(tableName, 'table name');
@@ -222,6 +294,8 @@ export class ProjectApisService {
       schema,
       tableName,
     );
+    const resolvedRowKey = resolveRowKeyParam(primaryKeyColumns, rowKey);
+    const columnTypes = await this.getColumnTypes(schema, tableName);
 
     const entries = Object.entries(body);
     if (entries.length === 0) {
@@ -233,7 +307,7 @@ export class ProjectApisService {
     const setClauses = sql.join(
       entries.map(
         ([column, value]) =>
-          sql`${sql.identifier(column)} = ${formatLiteral(value)}`,
+          sql`${sql.identifier(column)} = ${formatLiteral(value, columnTypes.get(column))}`,
       ),
       sql`, `,
     );
@@ -241,7 +315,7 @@ export class ProjectApisService {
     const result = await this.drizzleService.db.execute<TableRow>(
       sql`UPDATE ${sql.identifier(schema)}.${sql.identifier(tableName)}
           SET ${setClauses}
-          WHERE ${buildPrimaryKeyWhere(primaryKeyColumns, rowKey)}
+          WHERE ${buildPrimaryKeyWhere(primaryKeyColumns, resolvedRowKey, columnTypes)}
           RETURNING *`,
     );
     if (!result.rows[0]) throw new NotFoundException('Row not found');
@@ -252,7 +326,7 @@ export class ProjectApisService {
     projectId: string,
     projectSlug: string,
     tableName: string,
-    rowKey: string | Record<string, unknown>,
+    rowKey: string,
   ): Promise<TableRow> {
     assertSafeIdentifier(tableName, 'table name');
     const schema = await this.resolveProjectSchema(projectId, projectSlug);
@@ -260,10 +334,12 @@ export class ProjectApisService {
       schema,
       tableName,
     );
+    const resolvedRowKey = resolveRowKeyParam(primaryKeyColumns, rowKey);
+    const columnTypes = await this.getColumnTypes(schema, tableName);
 
     const result = await this.drizzleService.db.execute<TableRow>(
       sql`DELETE FROM ${sql.identifier(schema)}.${sql.identifier(tableName)}
-          WHERE ${buildPrimaryKeyWhere(primaryKeyColumns, rowKey)}
+          WHERE ${buildPrimaryKeyWhere(primaryKeyColumns, resolvedRowKey, columnTypes)}
           RETURNING *`,
     );
     if (!result.rows[0]) throw new NotFoundException('Row not found');

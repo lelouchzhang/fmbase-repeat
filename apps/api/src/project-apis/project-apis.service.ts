@@ -112,11 +112,11 @@ function readQueryValue(
 //    例：PATCH /api/projects/:slug/rest/order_items?tenant_id=1&order_id=100
 //    写操作不经过 parseQueryParams，所以 select/order/limit/offset 这些保留字
 //    在这里不构成冲突；本函数只读取主键列名对应的参数，其余查询参数一律忽略。
-//    查询参数只能是字符串，因此 jsonb 类型的主键请改用下面的 JSON 形式。
 // 2. 路径段 JSON（兼容旧约定）：复合主键也可以把整份主键对象以 JSON 放进 :id，
 //    客户端需 encodeURIComponent 一次，例如
 //    PATCH /api/projects/:slug/rest/order_items/%7B%22tenant_id%22%3A1%7D
-// 3. 单列主键：路径段 :id 优先（原始字符串，即使内容是合法 JSON 也不解析）；
+// 3. 单列主键：路径段 :id 优先（原始字符串，普通列不做 JSON 解析；jsonb 主键会按
+//    JSON 文本交给 Postgres 解析成对应类型，例如 42 是数字、%2242%22 是字符串 "42"）；
 //    没有 :id 时也可以用主键列名的查询参数传入，但id必须存在，要么在路由上，要么在查询参数里。
 /**
  * @version 1.0.7
@@ -146,7 +146,7 @@ function resolveRowKeyParam(
     Object.hasOwn(query, column),
   );
   if (hasQueryKey) {
-    const key: Record<string, string> = {};
+    const entries: Array<[string, string]> = [];
     for (const column of primaryKeyColumns) {
       const value = readQueryValue(query, column);
       if (value === undefined) {
@@ -154,9 +154,10 @@ function resolveRowKeyParam(
           `Missing primary key value for column "${column}": provide every primary key column (${primaryKeyColumns.join(', ')}) as a query parameter`,
         );
       }
-      key[column] = value;
+      entries.push([column, value]);
     }
-    return key;
+    // 用 Object.fromEntries 定义自有数据属性，避免列名为 __proto__ 时触发原型 setter
+    return Object.fromEntries(entries);
   }
 
   // 没有查询参数时，兼容旧的“路径段里放 JSON”约定
@@ -209,7 +210,13 @@ function buildPrimaryKeyWhere(
     }
 
     const column = primaryKeyColumns[0];
-    return sql`${sql.identifier(column)} = ${formatLiteral(rowKey, columnTypes.get(column))}`;
+    const columnType = columnTypes.get(column);
+    if (columnType !== undefined && JSON_COLUMN_TYPES.has(columnType)) {
+      // 路径/查询参数传入的是 JSON 文本（如 42、{"a":1}、"42"），直接按 jsonb 解析。
+      // 不能走 formatLiteral 的 JSON.stringify，否则数字 42 会变成字符串 "42"，误命中字符串键那一行。
+      return sql`${sql.identifier(column)} = ${rowKey}::jsonb`;
+    }
+    return sql`${sql.identifier(column)} = ${formatLiteral(rowKey, columnType)}`;
   }
 
   const clauses = primaryKeyColumns.map((column) => {
@@ -295,8 +302,9 @@ export class ProjectApisService {
   private async getColumnTypes(
     schema: string,
     tableName: string,
+    executor: Pick<DrizzleService['db'], 'execute'> = this.drizzleService.db,
   ): Promise<Map<string, string>> {
-    const result = await this.execute<{
+    const result = await executor.execute<{
       column_name: string;
       data_type: string;
     }>(
@@ -351,7 +359,6 @@ export class ProjectApisService {
   ): Promise<TableRow> {
     assertSafeIdentifier(tableName, 'table name');
     const schema = await this.resolveProjectSchema(projectId, projectSlug);
-    const columnTypes = await this.getColumnTypes(schema, tableName);
 
     const entries = Object.entries(body);
     if (entries.length === 0) {
@@ -364,19 +371,30 @@ export class ProjectApisService {
       entries.map(([column]) => sql.identifier(column)),
       sql`, `,
     );
-    const values = sql.join(
-      entries.map(([column, value]) =>
-        formatLiteral(value, columnTypes.get(column)),
-      ),
-      sql`, `,
-    );
 
-    const result = await this.execute<TableRow>(
-      sql`INSERT INTO ${sql.identifier(schema)}.${sql.identifier(tableName)} (${columns})
-          VALUES (${values})
-          RETURNING *`,
+    return mapDatabaseErrors(() =>
+      this.drizzleService.db.transaction(async (tx) => {
+        // 在同一事务内先锁表再查列类型、最后 INSERT，避免并发 DDL 在中间把表替换成同名新表。
+        // ROW SHARE 与常规 DML（ROW EXCLUSIVE）兼容，只与 DROP/RENAME 等 ACCESS EXCLUSIVE DDL 互斥。
+        await tx.execute(
+          sql`LOCK TABLE ${sql.identifier(schema)}.${sql.identifier(tableName)} IN ROW SHARE MODE`,
+        );
+        const columnTypes = await this.getColumnTypes(schema, tableName, tx);
+        const values = sql.join(
+          entries.map(([column, value]) =>
+            formatLiteral(value, columnTypes.get(column)),
+          ),
+          sql`, `,
+        );
+
+        const result = await tx.execute<TableRow>(
+          sql`INSERT INTO ${sql.identifier(schema)}.${sql.identifier(tableName)} (${columns})
+              VALUES (${values})
+              RETURNING *`,
+        );
+        return result.rows[0];
+      }),
     );
-    return result.rows[0];
   }
 
   async updateRow(

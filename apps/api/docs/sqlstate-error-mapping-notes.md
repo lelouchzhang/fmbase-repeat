@@ -27,16 +27,13 @@
   这带来两个推论：① 事务里手抛的 `HttpException` 不会被污染；② 映射必须包在 `transaction()` **外层**，
   包在回调里拿不到最终异常。
 
-结论：**提取函数 + 白名单是一次性的通用能力**，放在 `common/errors/`，用全局过滤器兜底 + 边界处显式包装共用同一份。
+结论：**提取函数 + 白名单是一次性的通用能力**，放在 `common/errors/`，在 service 边界用 `mapDatabaseErrors` 显式包装。
 
-## 3. 落地形态（NestJS 生态的常见写法）
+## 3. 落地形态（本仓库做法）
 
 - `src/common/errors/sqlstate.ts`：`getSqlState()` / `toHttpException()` / `mapDatabaseErrors()` + `SQLSTATE_STATUS_MAP`。
-- `src/common/filters/postgres-exception.filter.ts`：`@Catch()` + 继承 `BaseExceptionFilter`，
-  命中则改写、未命中 `super.catch()`。这是 NestJS 官方文档 `PrismaClientExceptionFilter` 的同构写法，
-  好处是默认行为（日志、500 文案、`HttpException` 透传）一行不丢。
-- `main.ts`：`app.useGlobalFilters(new PostgresExceptionFilter(app.getHttpAdapter()))`
-  （`BaseExceptionFilter` 需要 applicationRef，手工 new 的过滤器不会自动注入）。
+- 各 service 的用户资源查询出口调用 `mapDatabaseErrors`；服务端固定元数据表查询不包。
+- **不使用全局过滤器**：全局 SQLSTATE 过滤器无法区分用户所选表与服务端固定依赖表，会把 auth 固定表缺失/列不匹配（`42P01`/`42703`）从 500 误改成 404/400，因此不采用全局注册。
 
 ## 4. 反复踩到的坑
 
@@ -55,8 +52,8 @@
 
 ```
 需要把数据库错误转 4xx？
-├─ 只是想让客户端拿到正确状态码 → 什么都不用写，全局过滤器已覆盖
-├─ 边界处就要拿到明确的 HttpException（测试/语义清晰）→ mapDatabaseErrors(() => ...)
+├─ 在用户可控表/列的 service 边界 → mapDatabaseErrors(() => ...)
+├─ 服务端固定依赖表（auth 表、projects 元数据表）→ 不包映射，保持框架默认 500
 └─ 需要自定义语义（例如 23505 要带业务字段）→ getSqlState(err) 自己判断
 ```
 
@@ -74,6 +71,6 @@
 ## 7. 本仓库现状（2026-12）
 
 - 已覆盖：`project-apis`（REST 数据接口）、`table-editor`（DDL 与行更新），两者在边界显式包装；
-  全局过滤器同时兜住 auth / members / organizations / projects 的 query builder 操作。
+  auth / members / organizations / projects 等固定依赖查询不做 SQLSTATE 映射，数据库故障保持 500。
 - 未做（可选后续）：`auth.service.ts` register 的「先查后插」TOCTOU 窗口撞 `users_email_unique` 时，
   现在会由过滤器给出 409，但更准确的做法是业务层显式 `ConflictException`。

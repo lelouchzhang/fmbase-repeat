@@ -8,8 +8,7 @@ Postgres 的错误自带 5 位 **SQLSTATE**（`err.code`）。当 SQL 里的值�
 
 | 文件 | 作用 |
 | --- | --- |
-| `src/common/errors/sqlstate.ts` | 纯函数：`getSqlState()` / `toHttpException()` / `mapDatabaseErrors()` + SQLSTATE 白名单 |
-| `src/common/filters/postgres-exception.filter.ts` | 全局 `PostgresExceptionFilter`，在 `main.ts` 注册，兜住所有 service |
+| `src/common/errors/sqlstate.ts` | `getSqlState()` / `toHttpException()` / `mapDatabaseErrors()` + SQLSTATE 白名单，由各 service 在边界显式调用 |
 
 命名沿用社区惯例：NestJS 官方文档的同类过滤器叫 `PrismaClientExceptionFilter`（放在 `src/common/filters/`），
 并通过继承 `BaseExceptionFilter` 复用框架默认响应逻辑；错误码沿用 PostgreSQL 官方术语 SQLSTATE。
@@ -40,21 +39,15 @@ Postgres 的错误自带 5 位 **SQLSTATE**（`err.code`）。当 SQL 里的值�
 
 ## 用法
 
-### 1. 全局过滤器（默认路径，覆盖所有 service）
-
-```ts
-// main.ts
-import { PostgresExceptionFilter } from './common/filters/postgres-exception.filter.js';
-
-app.useGlobalFilters(new PostgresExceptionFilter(app.getHttpAdapter()));
-```
-
-`@Catch()` 不带参数 = 接管全部异常；未命中白名单时原样交给 `super.catch()`，
-行为与框架默认一致（`HttpException` 原样输出，未知错误 500 + 日志）。
-
-### 2. service 边界显式映射（需要在本层就得到 4xx 语义时）
+### 1. service 边界显式映射（唯一生效路径）
 
 适用于「客户端可控值直接进 SQL」的边界：REST 数据接口、表编辑器 DDL。
+
+**为什么不注册全局 SQLSTATE 过滤器？**
+全局过滤器无法区分「用户选择的资源」与「服务端固定依赖」：例如登录只查固定表 `users` / `accounts`，
+表缺失（`42P01`）或列不匹配（`42703`）是服务端故障，全局过滤器却会把它们从 500 改成 404 / 400，
+破坏客户端与监控依赖的 5xx 故障信号。同理，未包裹映射的元数据查询（`resolveProjectSchema`、
+`getProjectDatabaseSchema` 查 `projects` 表）出错也保持框架默认 500（且框架默认日志能记录原始错误）。
 
 ```ts
 import { mapDatabaseErrors } from '../common/errors/sqlstate.js';
@@ -81,7 +74,7 @@ private execute<T extends Record<string, unknown>>(query: SQL) {
 }
 ```
 
-### 3. 只判断、不抛（需要自定义语义时）
+### 2. 只判断、不抛（需要自定义语义时）
 
 ```ts
 import { getSqlState, toHttpException } from '../common/errors/sqlstate.js';
@@ -100,6 +93,6 @@ const httpException = toHttpException(err); // HttpException | null
 4. **不要重复映射**：`toHttpException()` 遇到 `HttpException` 直接返回 `null`，
    service 已抛出的 4xx 不会被过滤器改写。
 5. **别把驱动 message 透给客户端**：白名单命中时统一用安全文案。
-6. **service 级 wrapper 与全局过滤器是互补的**：过滤器负责兜底与 query builder 服务，
-   wrapper 负责在边界处就给出明确语义；两者共用同一份白名单，不会漂移。
+6. **映射后的原始诊断信息目前不落日志**：`mapDatabaseErrors` 用只含 SQLSTATE 的 `HttpException` 替换原始异常且不打印日志，
+   这类 4xx 也不会被 Nest 默认处理器当作 500 记录原始堆栈；排查列名/约束名需靠 SQLSTATE + 复现（如需留档要先补脱敏日志）。
 7. 新增错误码时只改 `SQLSTATE_STATUS_MAP`，并补一条 `sqlstate.spec.ts` 用例。

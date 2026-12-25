@@ -3,16 +3,14 @@ import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module.js';
 import { ValidationPipe } from '@nestjs/common';
 import cookieParser from 'cookie-parser';
-import { PostgresExceptionFilter } from './common/filters/postgres-exception.filter.js';
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
 
   app.use(cookieParser());
 
   app.setGlobalPrefix('api'); // /api/...
-
-  // 已知客户端输入导致的数据库错误（SQLSTATE）统一转成 4xx，其余保持框架默认
-  app.useGlobalFilters(new PostgresExceptionFilter(app.getHttpAdapter()));
+  // 数据库错误只在用户可控表/列的 service 边界（mapDatabaseErrors）映射为 4xx，
+  // 不做全局映射：auth 等固定表缺失或列不匹配属于服务端故障，保持框架默认 500。
 
   app.useGlobalPipes(
     new ValidationPipe({

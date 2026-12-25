@@ -93,6 +93,7 @@ export class ProjectApisController {
     @Param('table') tableName: string,
     @Param('id') id: string,
     @Body() body: Record<string, unknown>,
+    @Query() query: Record<string, unknown>,
   ) {
     const { projectId } = this.assertWriteAccess(req);
     return this.projectApisService.updateRow(
@@ -101,6 +102,28 @@ export class ProjectApisController {
       tableName,
       id,
       body,
+      query,
+    );
+  }
+
+  // 复合主键表专用：主键值全部走查询参数，路径里不带 :id
+  // 例：PATCH /api/projects/:slug/rest/order_items?tenant_id=1&order_id=100
+  @Patch(':table')
+  updateRowByQueryKey(
+    @Req() req: ProjectKeyRequest,
+    @Param('projectSlug') projectSlug: string,
+    @Param('table') tableName: string,
+    @Body() body: Record<string, unknown>,
+    @Query() query: Record<string, unknown>,
+  ) {
+    const { projectId } = this.assertWriteAccess(req);
+    return this.projectApisService.updateRow(
+      projectId,
+      projectSlug,
+      tableName,
+      undefined,
+      body,
+      query,
     );
   }
 
@@ -110,6 +133,7 @@ export class ProjectApisController {
     @Param('projectSlug') projectSlug: string,
     @Param('table') tableName: string,
     @Param('id') id: string,
+    @Query() query: Record<string, unknown>,
   ) {
     const { projectId } = this.assertWriteAccess(req);
     return this.projectApisService.deleteRow(
@@ -117,6 +141,26 @@ export class ProjectApisController {
       projectSlug,
       tableName,
       id,
+      query,
+    );
+  }
+
+  // 复合主键表专用：主键值全部走查询参数，路径里不带 :id
+  // 例：DELETE /api/projects/:slug/rest/order_items?tenant_id=1&order_id=100
+  @Delete(':table')
+  deleteRowByQueryKey(
+    @Req() req: ProjectKeyRequest,
+    @Param('projectSlug') projectSlug: string,
+    @Param('table') tableName: string,
+    @Query() query: Record<string, unknown>,
+  ) {
+    const { projectId } = this.assertWriteAccess(req);
+    return this.projectApisService.deleteRow(
+      projectId,
+      projectSlug,
+      tableName,
+      undefined,
+      query,
     );
   }
 }

@@ -156,7 +156,7 @@ export function parseQueryParams(params: Record<string, string>): ParsedQuery {
     assertSafeIdentifier(key, 'filter column');
 
     const dotIndex = value.indexOf('.');
-    if (dotIndex <= 0 || dotIndex === value.length - 1) {
+    if (dotIndex <= 0) {
       throw new BadRequestException(
         `Invalid filter: ${key}=${value}. Expected "<operator>.<value>"`,
       );

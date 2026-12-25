@@ -5,6 +5,7 @@ import {
 } from '@nestjs/common';
 import { and, eq, sql, type SQL } from 'drizzle-orm';
 
+import { mapDatabaseErrors } from '../common/errors/sqlstate.js';
 import { DrizzleService } from '../db/drizzle.service.js';
 import type {
   ColumnDefinition,
@@ -134,20 +135,6 @@ export class TableEditorService {
     return row.databaseSchema;
   }
 
-  private isMissingTableError(err: unknown): boolean {
-    const code =
-      err &&
-      typeof err === 'object' &&
-      'cause' in err &&
-      err.cause &&
-      typeof err.cause === 'object' &&
-      'code' in err.cause
-        ? String(err.cause.code)
-        : null;
-
-    return code === '42P01';
-  }
-
   /**
    * @description controller 里只做了 parseInt，非法入参会变成 NaN 并被拼进 SQL；
    * 这里做二次校验，limit 超过上限时收敛到 MAX_ROWS_LIMIT，避免一次拉爆内存
@@ -167,6 +154,16 @@ export class TableEditorService {
   }
 
   /**
+   * @description 单条语句出口：已知客户端输入错误（SQLSTATE）统一转成 4xx，
+   * 其余错误原样抛出
+   */
+  private execute<
+    T extends Record<string, unknown> = Record<string, unknown>,
+  >(query: SQL) {
+    return mapDatabaseErrors(() => this.drizzleService.db.execute<T>(query));
+  }
+
+  /**
    * QueryResult 对象，结构大致是 { rows, rowCount, fields, command }
    * @returns {Array<string>} 本schema下的所有真表的table_name
    */
@@ -176,7 +173,7 @@ export class TableEditorService {
       projectSlug,
     );
 
-    const result = await this.drizzleService.db.execute<{ table_name: string }>(
+    const result = await this.execute<{ table_name: string }>(
       sql`SELECT table_name
           FROM information_schema.tables
           WHERE table_schema = ${databaseSchema}
@@ -202,7 +199,7 @@ export class TableEditorService {
      * @description 列 / 主键 / 外键分别来自三张 information_schema 视图，
      * 放进同一个 repeatable read 事务，避免读取期间被并发 DDL 改结构，拼出前后不一致的 TableDefinition
      */
-    return this.drizzleService.db.transaction(
+    const result = this.drizzleService.db.transaction(
       async (tx) => {
         const columnsResult = await tx.execute<{
           column_name: string;
@@ -281,6 +278,8 @@ export class TableEditorService {
       },
       { isolationLevel: 'repeatable read' },
     );
+
+    return mapDatabaseErrors(() => result);
   }
 
   // Get table rows
@@ -301,13 +300,13 @@ export class TableEditorService {
       projectSlug,
     );
 
-    try {
-      /**
-       * @description 分页数据与总数必须来自同一快照，
-       * 否则翻页时会出现 count 与 rows 对不上的情况；
-       * 同一事务内只有一个连接，所以两条查询顺序执行而不是 Promise.all
-       */
-      return await this.drizzleService.db.transaction(
+    /**
+     * @description 分页数据与总数必须来自同一快照，
+     * 否则翻页时会出现 count 与 rows 对不上的情况；
+     * 同一事务内只有一个连接，所以两条查询顺序执行而不是 Promise.all
+     */
+    const run = () =>
+      this.drizzleService.db.transaction(
         async (tx) => {
           const columnsResult = await tx.execute<{
             column_name: string;
@@ -368,12 +367,8 @@ export class TableEditorService {
         },
         { isolationLevel: 'repeatable read' },
       );
-    } catch (err) {
-      if (this.isMissingTableError(err)) {
-        throw new NotFoundException(`Table "${tableName}" not found`);
-      }
-      throw err;
-    }
+
+    return mapDatabaseErrors(run);
   }
 
   // Create table
@@ -453,7 +448,7 @@ export class TableEditorService {
         : [],
     );
 
-    await this.drizzleService.db.execute(
+    await this.execute(
       sql`CREATE TABLE ${sql.identifier(databaseSchema)}.${sql.identifier(dto.name)} (${sql.join(
         [...columnDefinitions, ...tableConstraints, ...foreignKeyConstraints],
         sql`, `,
@@ -472,7 +467,7 @@ export class TableEditorService {
       orgSlug,
       projectSlug,
     );
-    await this.drizzleService.db.execute(
+    await this.execute(
       sql`DROP TABLE IF EXISTS ${sql.identifier(databaseSchema)}.${sql.identifier(tableName)}`,
     );
   }
@@ -500,7 +495,7 @@ export class TableEditorService {
       if (defaultValue) parts.push(sql`DEFAULT ${sql.raw(defaultValue)}`);
     }
 
-    await this.drizzleService.db.execute(
+    await this.execute(
       sql`ALTER TABLE ${sql.identifier(databaseSchema)}.${sql.identifier(tableName)}
           ADD COLUMN ${sql.join(parts, sql` `)}`,
     );
@@ -519,7 +514,7 @@ export class TableEditorService {
       orgSlug,
       projectSlug,
     );
-    await this.drizzleService.db.execute(
+    await this.execute(
       sql`ALTER TABLE ${sql.identifier(databaseSchema)}.${sql.identifier(tableName)}
           DROP COLUMN ${sql.identifier(columnName)}`,
     );
@@ -558,7 +553,7 @@ export class TableEditorService {
      * 只有真正命中一行才提交；命中 0 行说明记录不存在，命中多行说明该列不是唯一主键，
      * 两种情况都抛错让事务回滚，避免静默改错数据
      */
-    await this.drizzleService.db.transaction(async (tx) => {
+    const run = () => this.drizzleService.db.transaction(async (tx) => {
       const primaryKeyResult = await tx.execute<{ column_name: string }>(
         sql`SELECT kcu.column_name
             FROM information_schema.table_constraints tc
@@ -597,5 +592,7 @@ export class TableEditorService {
         );
       }
     });
+
+    await mapDatabaseErrors(run);
   }
 }

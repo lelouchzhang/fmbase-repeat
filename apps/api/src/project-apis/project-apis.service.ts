@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import type { TableRows } from '@fmbase/types';
 import { eq, sql, type SQL } from 'drizzle-orm';
+import { mapDatabaseErrors } from '../common/errors/sqlstate.js';
 import { DrizzleService } from '../db/drizzle.service.js';
 import { projects } from '../db/schema/projects.js';
 import {
@@ -14,9 +15,13 @@ import {
   type ParsedQuery,
 } from './query-parser.js';
 
-// tips: 后续接入 Controller 时需要注意：若路由只提供一个 :rowId 字符串，那么对复合主键表只能拒绝删除和更新；若要支持复合主键，Controller 需要从 query、body 或编码后的路径参数中取出完整的主键对象，再把该对象传给 updateRow 和 deleteRow。
+// tips: 路由约定——写操作（PATCH / DELETE）的主键有两种来源：
+// 1) 路径段 :id，适用于单列主键（原始字符串，不做 JSON 解析）；
+// 2) 查询参数，每个主键列一个参数、参数名 = 主键列名，适用于复合主键
+//    （例：PATCH /projects/:slug/rest/order_items?tenant_id=1&order_id=100）。
+// 复合主键仍兼容“路径段里放 JSON”的旧约定，见 resolveRowKeyParam 的注释。
 
-const MAX_IDENTIFIER_LENGTH = 63;
+const MAX_IDENTIFIER_LENGTH = 63; // PostgreSQL 约束 - 标识符最大63字节。
 
 type TableRow = TableRows['rows'][number];
 
@@ -35,8 +40,6 @@ const JSON_COLUMN_TYPES = new Set(['json', 'jsonb']);
 function formatLiteral(value: unknown, columnType?: string): SQL {
   if (value === null || value === undefined) return sql`NULL`;
 
-  // json/jsonb 列：任何值都按 JSON 序列化，标量保留其 JSON 类型
-  // （字符串会被序列化为 JSON 字符串，布尔值为 true/false，而不是 SQL 文本或 TRUE/FALSE）
   if (columnType !== undefined && JSON_COLUMN_TYPES.has(columnType)) {
     if (typeof value === 'number' && !Number.isFinite(value)) {
       throw new BadRequestException(
@@ -83,25 +86,93 @@ function formatLiteral(value: unknown, columnType?: string): SQL {
   );
 }
 
-// 路径参数 :id 的解析约定：单列主键一律按原始字符串处理（即使内容是合法 JSON 对象文本也不转换）；
-// 只有复合主键表才接受 JSON 对象形式的编码，用于携带多个主键列的值。
 /**
- * @version 1.0.6
- * 复合键 JSON 直接放路径段里是个可用但脆弱的约定：客户端必须正确 URL 编码 {、"、/ 等字符，部分代理或客户端处理不当时会出问题。如果 API 契约还没冻结，更稳妥的是复合键走查询参数或请求体，或改用 base64url 编码的 JSON；若保持现状，建议在接口文档里明确写出该约定。
+ * @description 从 Express 的查询参数对象里取一个主键列的值。
+ * 同名参数重复出现时（例如 ?id=1&id=2）Express 会解析成数组，
+ * 这里统一转成 400，避免数组被当成列值传进 SQL。
+ * @return 某个主键列的值，或 undefined
+ */
+function readQueryValue(
+  query: Record<string, unknown>,
+  column: string,
+): string | undefined {
+  // 如果query对象中没有column这个属性，则返回undefined
+  if (!Object.hasOwn(query, column)) return undefined;
+
+  const value = query[column];
+  if (typeof value === 'string') return value;
+
+  throw new BadRequestException(
+    `Query parameter "${column}" must be provided exactly once`,
+  );
+}
+
+// 主键取值来源的约定（v1.0.7 起把“查询参数”作为复合主键的首选方式）：
+// 1. 查询参数（复合主键首选）：每个主键列一个 query 参数，参数名 = 主键列名。
+//    例：PATCH /api/projects/:slug/rest/order_items?tenant_id=1&order_id=100
+//    写操作不经过 parseQueryParams，所以 select/order/limit/offset 这些保留字
+//    在这里不构成冲突；本函数只读取主键列名对应的参数，其余查询参数一律忽略。
+//    查询参数只能是字符串，因此 jsonb 类型的主键请改用下面的 JSON 形式。
+// 2. 路径段 JSON（兼容旧约定）：复合主键也可以把整份主键对象以 JSON 放进 :id，
+//    客户端需 encodeURIComponent 一次，例如
+//    PATCH /api/projects/:slug/rest/order_items/%7B%22tenant_id%22%3A1%7D
+// 3. 单列主键：路径段 :id 优先（原始字符串，即使内容是合法 JSON 也不解析）；
+//    没有 :id 时也可以用主键列名的查询参数传入，但id必须存在，要么在路由上，要么在查询参数里。
+/**
+ * @version 1.0.7
+ * 复合键 JSON 直接放路径段里是个可用但脆弱的约定：客户端必须正确 URL 编码 {、"、/ 等字符，部分代理或客户端处理不当时会出问题。
+ * 现在复合主键优先走查询参数（约定 1），路径段 JSON 只作为向后兼容保留（约定 2）。
  */
 function resolveRowKeyParam(
   primaryKeyColumns: string[],
-  id: string,
+  id: string | undefined,
+  query: Record<string, unknown> = {},
 ): string | Record<string, unknown> {
+  // 单列主键：路径段优先，其次是查询参数里的主键列名
   if (primaryKeyColumns.length === 1) {
-    return id;
+    const column = primaryKeyColumns[0];
+    if (id !== undefined) return id;
+
+    const fromQuery = readQueryValue(query, column);
+    if (fromQuery !== undefined) return fromQuery;
+
+    throw new BadRequestException(
+      `Missing primary key value: pass it in the path or as the "${column}" query parameter`,
+    );
+  }
+
+  // 复合主键：优先按主键列名从查询参数取值（只认主键列名，其余查询参数忽略）
+  const hasQueryKey = primaryKeyColumns.some((column) =>
+    Object.hasOwn(query, column),
+  );
+  if (hasQueryKey) {
+    const key: Record<string, string> = {};
+    for (const column of primaryKeyColumns) {
+      const value = readQueryValue(query, column);
+      if (value === undefined) {
+        throw new BadRequestException(
+          `Missing primary key value for column "${column}": provide every primary key column (${primaryKeyColumns.join(', ')}) as a query parameter`,
+        );
+      }
+      key[column] = value;
+    }
+    return key;
+  }
+
+  // 没有查询参数时，兼容旧的“路径段里放 JSON”约定
+  if (id === undefined) {
+    throw new BadRequestException(
+      `Table has a composite primary key (${primaryKeyColumns.join(', ')}); provide row key values as query parameters (one per primary key column) or as a URL-encoded JSON object`,
+    );
   }
 
   let parsed: unknown;
   try {
     parsed = JSON.parse(id);
   } catch {
-    parsed = undefined;
+    throw new BadRequestException(
+      'Row key id is not valid JSON; URL-encode it exactly once when embedding it in the path',
+    );
   }
 
   if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
@@ -110,7 +181,17 @@ function resolveRowKeyParam(
     );
   }
 
-  return parsed as Record<string, unknown>;
+  const key = parsed as Record<string, unknown>;
+  for (const column of primaryKeyColumns) {
+    // null 会拼成 `col = NULL`，永远匹配不到行；提前拒绝以免误报 404
+    if (key[column] === null) {
+      throw new BadRequestException(
+        `Primary key column "${column}" must not be null`,
+      );
+    }
+  }
+
+  return key;
 }
 
 function buildPrimaryKeyWhere(
@@ -119,6 +200,8 @@ function buildPrimaryKeyWhere(
   columnTypes: Map<string, string>,
 ): SQL {
   if (typeof rowKey === 'string') {
+    // 防御性分支：resolveRowKeyParam 保证复合主键一定以对象形式返回，
+    // 走到这里说明调用方绕过了那层解析约定。
     if (primaryKeyColumns.length !== 1) {
       throw new BadRequestException(
         `Table has a composite primary key (${primaryKeyColumns.join(', ')}); provide row key values as an object`,
@@ -146,6 +229,14 @@ function buildPrimaryKeyWhere(
 export class ProjectApisService {
   constructor(private drizzleService: DrizzleService) {}
 
+  /**
+   * @description 所有数据库execute操作的唯一出口：已知客户端输入错误统一转成 4xx，
+   * 查询、插入、更新、删除走同一条路径
+   */
+  private execute<T extends Record<string, unknown>>(query: SQL) {
+    return mapDatabaseErrors(() => this.drizzleService.db.execute<T>(query));
+  }
+
   async resolveProjectSchema(
     projectId: string,
     projectSlug: string,
@@ -168,11 +259,18 @@ export class ProjectApisService {
     return project.databaseSchema;
   }
 
+  /**
+   * @description 获取表的主键列名,分三种情况
+   * 1. 单列主键：返回主键列名数组 ['id']
+   * 2. 复合主键：返回主键列名数组 ['tenant_id', 'order_id']
+   * 3. 无主键：抛出错误400,跳过后续的UPDATE/DELETE操作。
+   * @returns 主键列名数组
+   */
   private async getPrimaryKeyColumns(
     schema: string,
     tableName: string,
   ): Promise<string[]> {
-    const result = await this.drizzleService.db.execute<{
+    const result = await this.execute<{
       column_name: string;
     }>(
       sql`SELECT kcu.column_name
@@ -198,7 +296,7 @@ export class ProjectApisService {
     schema: string,
     tableName: string,
   ): Promise<Map<string, string>> {
-    const result = await this.drizzleService.db.execute<{
+    const result = await this.execute<{
       column_name: string;
       data_type: string;
     }>(
@@ -234,7 +332,7 @@ export class ProjectApisService {
       ? sql`ORDER BY ${sql.identifier(orderBy.column)} ${sql.raw(orderBy.direction)}`
       : sql``;
 
-    const result = await this.drizzleService.db.execute<TableRow>(
+    const result = await this.execute<TableRow>(
       sql`SELECT ${columns}
           FROM ${sql.identifier(schema)}.${sql.identifier(tableName)}
           ${where}
@@ -273,7 +371,7 @@ export class ProjectApisService {
       sql`, `,
     );
 
-    const result = await this.drizzleService.db.execute<TableRow>(
+    const result = await this.execute<TableRow>(
       sql`INSERT INTO ${sql.identifier(schema)}.${sql.identifier(tableName)} (${columns})
           VALUES (${values})
           RETURNING *`,
@@ -285,8 +383,9 @@ export class ProjectApisService {
     projectId: string,
     projectSlug: string,
     tableName: string,
-    rowKey: string,
+    rowKey: string | undefined,
     body: Record<string, unknown>,
+    query: Record<string, unknown> = {},
   ): Promise<TableRow> {
     assertSafeIdentifier(tableName, 'table name');
     const schema = await this.resolveProjectSchema(projectId, projectSlug);
@@ -294,7 +393,7 @@ export class ProjectApisService {
       schema,
       tableName,
     );
-    const resolvedRowKey = resolveRowKeyParam(primaryKeyColumns, rowKey);
+    const resolvedRowKey = resolveRowKeyParam(primaryKeyColumns, rowKey, query);
     const columnTypes = await this.getColumnTypes(schema, tableName);
 
     const entries = Object.entries(body);
@@ -312,7 +411,7 @@ export class ProjectApisService {
       sql`, `,
     );
 
-    const result = await this.drizzleService.db.execute<TableRow>(
+    const result = await this.execute<TableRow>(
       sql`UPDATE ${sql.identifier(schema)}.${sql.identifier(tableName)}
           SET ${setClauses}
           WHERE ${buildPrimaryKeyWhere(primaryKeyColumns, resolvedRowKey, columnTypes)}
@@ -326,7 +425,8 @@ export class ProjectApisService {
     projectId: string,
     projectSlug: string,
     tableName: string,
-    rowKey: string,
+    rowKey: string | undefined,
+    query: Record<string, unknown> = {},
   ): Promise<TableRow> {
     assertSafeIdentifier(tableName, 'table name');
     const schema = await this.resolveProjectSchema(projectId, projectSlug);
@@ -334,10 +434,10 @@ export class ProjectApisService {
       schema,
       tableName,
     );
-    const resolvedRowKey = resolveRowKeyParam(primaryKeyColumns, rowKey);
+    const resolvedRowKey = resolveRowKeyParam(primaryKeyColumns, rowKey, query);
     const columnTypes = await this.getColumnTypes(schema, tableName);
 
-    const result = await this.drizzleService.db.execute<TableRow>(
+    const result = await this.execute<TableRow>(
       sql`DELETE FROM ${sql.identifier(schema)}.${sql.identifier(tableName)}
           WHERE ${buildPrimaryKeyWhere(primaryKeyColumns, resolvedRowKey, columnTypes)}
           RETURNING *`,

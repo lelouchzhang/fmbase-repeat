@@ -9,6 +9,8 @@ async function bootstrap() {
   app.use(cookieParser());
 
   app.setGlobalPrefix('api'); // /api/...
+  // 数据库错误只在用户可控表/列的 service 边界（mapDatabaseErrors）映射为 4xx，
+  // 不做全局映射：auth 等固定表缺失或列不匹配属于服务端故障，保持框架默认 500。
 
   app.useGlobalPipes(
     new ValidationPipe({

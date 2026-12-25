@@ -8,6 +8,7 @@ import { OrganizationsModule } from './organizations/organizations.module.js';
 import { MembersModule } from './members/members.module.js';
 import { ProjectsModule } from './projects/projects.module.js';
 import { TableEditorModule } from './table-editor/table-editor.module.js';
+import { ProjectApisModule } from './project-apis/project-api.module.js';
 
 @Module({
   imports: [
@@ -18,6 +19,7 @@ import { TableEditorModule } from './table-editor/table-editor.module.js';
     MembersModule,
     ProjectsModule,
     TableEditorModule,
+    ProjectApisModule,
   ],
   controllers: [AppController],
   providers: [AppService],

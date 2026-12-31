@@ -1,6 +1,8 @@
 import { TopNav } from "@/components/top-nav";
 import { retrieveProjectsFromApi } from "@/features/projects/project-helpers.server";
 
+export const instant = false;
+
 export default async function OrgnationLayout({
   children,
   params,

@@ -2,7 +2,7 @@
 import { z } from "zod";
 import { createProjectSchema } from "./client.schema";
 import { startTransition, useActionState, useState } from "react";
-import { projectsAction } from "./action";
+import { projectsAction, type ProjectsActionState } from "./action";
 import { Controller, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { PlusIcon } from "lucide-react";
@@ -33,17 +33,23 @@ type CreateProjectValues = z.infer<typeof createProjectSchema>;
 export function CreateProjectModal({ slug }: CreateProjectModalProps) {
   const [open, setOpen] = useState(false);
   const boundAction = projectsAction.bind(null, { slug });
-  const [state, formAction, isPending] = useActionState(boundAction, {});
 
   const form = useForm<CreateProjectValues>({
     resolver: zodResolver(createProjectSchema),
     defaultValues: { name: "" },
   });
 
-  if (state.success) {
-    setOpen(false);
-    form.reset();
-  }
+  const [, formAction, isPending] = useActionState(
+    async (prev: ProjectsActionState, formData: FormData) => {
+      const result = await boundAction(prev, formData);
+      if (result.success) {
+        setOpen(false);
+        form.reset();
+      }
+      return result;
+    },
+    {},
+  );
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>

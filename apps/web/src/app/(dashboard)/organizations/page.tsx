@@ -3,6 +3,8 @@ import { Plus, Building2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { retrieveMyOrganizationsFromApi } from "@/features/organization/helper.server";
 
+export const instant = false;
+
 export default async function OrganizationsPage() {
   const organizations = await retrieveMyOrganizationsFromApi();
   return (

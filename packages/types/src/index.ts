@@ -70,7 +70,6 @@ export interface OrganizationMember {
 
 /**
  * projects 表的一行，同时也是 GET /organizations/:slug/projects/:projectSlug 的响应。
- * 故意不含 serviceRoleKey：它只留在后端，任何响应都不应携带。
  */
 export interface Project {
   id: string;
@@ -80,7 +79,7 @@ export interface Project {
   databaseSchema: string;
   projectUrl: string;
   anonymousApiKey: string;
-  // serviceRoleKey: string;
+  serviceRoleApiKey: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -247,8 +246,8 @@ export interface ProjectApiEndpoint {
 
 export interface ProjectApiDocs {
   projectUrl: string;
-  anonKey: string;
-  // serviceRoleKey: string;
+  anonymousApiKey: string;
+  serviceRoleApiKey: string;
   tables: {
     name: string;
     endpoints: ProjectApiEndpoint[];

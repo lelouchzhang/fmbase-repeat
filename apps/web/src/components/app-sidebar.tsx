@@ -39,12 +39,12 @@ import { signout } from "@/features/auth/signout";
 import { OrganizationWithMeta } from "@fmbase/types";
 
 const navItems = [
-  { icon: Home, label: "Home", segment: "projects" },
-  { icon: Table2, label: "Database", segment: "database" },
-  { icon: ShieldCheck, label: "Auth", segment: "auth" },
-  { icon: FolderOpen, label: "Storage", segment: "storage" },
-  { icon: Code2, label: "API", segment: "api" },
-  { icon: Radio, label: "Realtime", segment: "realtime" },
+  { icon: Home, label: "Home", segment: "projects", projectScoped: false },
+  { icon: Table2, label: "Database", segment: "database", projectScoped: true },
+  { icon: ShieldCheck, label: "Auth", segment: "auth", projectScoped: true },
+  { icon: FolderOpen, label: "Storage", segment: "storage", projectScoped: true },
+  { icon: Code2, label: "API", segment: "api", projectScoped: true },
+  { icon: Radio, label: "Realtime", segment: "realtime", projectScoped: true },
 ];
 
 interface AppSidebarProps {
@@ -53,10 +53,14 @@ interface AppSidebarProps {
 }
 export function AppSidebar({ organizations, user }: AppSidebarProps) {
   const pathname = usePathname();
-  const params = useParams<{ slug: string }>();
+  const params = useParams<{ slug: string; projectSlug: string }>();
 
   const currentOrganization =
     organizations.find((o) => o.slug === params?.slug) ?? organizations[0];
+  const settingsOrgSlug = params?.slug ?? currentOrganization?.slug;
+  const settingsHref = settingsOrgSlug
+    ? `/organizations/${settingsOrgSlug}/settings/members`
+    : "/organizations";
 
   return (
     <Sidebar collapsible="icon">
@@ -131,11 +135,17 @@ export function AppSidebar({ organizations, user }: AppSidebarProps) {
         <SidebarGroup>
           <SidebarGroupContent>
             <SidebarMenu>
-              {navItems.map(({ icon: Icon, label, segment }) => {
-                const href = params?.slug
-                  ? `/organizations/${params.slug}/${segment}`
-                  : "/organizations";
-                const isActive = pathname === href;
+              {navItems.map(({ icon: Icon, label, segment, projectScoped }) => {
+                const orgSlug = params?.slug ?? currentOrganization?.slug;
+                const href =
+                  projectScoped && orgSlug && params?.projectSlug
+                    ? `/organizations/${orgSlug}/${params.projectSlug}/${segment}`
+                    : orgSlug
+                      ? `/organizations/${orgSlug}/projects`
+                      : "/organizations";
+                const isActive =
+                  (!projectScoped || Boolean(params?.projectSlug)) &&
+                  pathname === href;
 
                 return (
                   <SidebarMenuItem key={label}>
@@ -186,13 +196,7 @@ export function AppSidebar({ organizations, user }: AppSidebarProps) {
                 side="top"
                 align="start"
               >
-                <DropdownMenuItem
-                  render={
-                    <Link
-                      href={`/organizations/${params.slug}/settings/members`}
-                    />
-                  }
-                >
+                <DropdownMenuItem render={<Link href={settingsHref} />}>
                   Settings
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />

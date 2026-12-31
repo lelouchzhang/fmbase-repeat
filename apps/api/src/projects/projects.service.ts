@@ -12,8 +12,25 @@ import {
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import { CreateProjectDto } from './dto/project.dto.js';
 import { PROJECT_KEY_ROLES } from '@fmbase/constants';
-import type { Project, ProjectSummary } from '@fmbase/types';
+import type {
+  Project,
+  ProjectServiceKey,
+  ProjectSummary,
+} from '@fmbase/types';
 import { PgTransaction } from 'drizzle-orm/pg-core';
+
+/**
+ * 项目对外 REST 基地址，对应后端路由 /api/projects/:projectSlug/rest/:table。
+ * API_URL 可能不带 /api（如 http://localhost:3000）或已带 /api，这里统一规范化。
+ */
+export function buildProjectUrl(
+  apiUrl: string,
+  projectSlug: string,
+): string {
+  const trimmed = apiUrl.trim().replace(/\/+$/, '');
+  const base = trimmed.endsWith('/api') ? trimmed : `${trimmed}/api`;
+  return `${base}/projects/${encodeURIComponent(projectSlug)}`;
+}
 
 @Injectable()
 export class ProjectsService {
@@ -90,16 +107,15 @@ export class ProjectsService {
 
     return rows.map((row) => ({
       ...row,
+      projectUrl: buildProjectUrl(
+        this.configService.get<string>('API_URL') ?? '',
+        row.slug,
+      ),
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),
     }));
   }
 
-  /**
-   * 详情接口对齐共享类型 Project。
-   * 显式列出字段而不是 select()：整行会带上 serviceRoleKey，
-   * 而 Project 故意不含它——密钥只留在后端。
-   */
   async getProjectsBySlug(
     orgSlug: string,
     projectSlug: string,
@@ -135,16 +151,44 @@ export class ProjectsService {
     if (!row) throw new NotFoundException('Project not found');
 
     return {
-      ...row,
+      id: row.id,
+      organizationId: row.organizationId,
+      name: row.name,
+      slug: row.slug,
+      databaseSchema: row.databaseSchema,
+      projectUrl: buildProjectUrl(
+        this.configService.get<string>('API_URL') ?? '',
+        row.slug,
+      ),
+      anonymousApiKey: row.anonymousApiKey,
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),
     };
   }
 
+  /** 仅组织管理员可读取（由 controller 的 OrganizationRoleGuard 校验）。 */
+  async getServiceRoleApiKey(
+    orgSlug: string,
+    projectSlug: string,
+  ): Promise<ProjectServiceKey> {
+    const [row] = await this.drizzleService.db
+      .select({ serviceRoleApiKey: projects.serviceRoleApiKey })
+      .from(projects)
+      .innerJoin(organizations, eq(projects.organizationId, organizations.id))
+      .where(
+        and(eq(organizations.slug, orgSlug), eq(projects.slug, projectSlug)),
+      )
+      .limit(1);
+
+    if (!row) throw new NotFoundException('Project not found');
+
+    return { serviceRoleApiKey: row.serviceRoleApiKey };
+  }
+
   async createProject(
     orgSlug: string,
     dto: CreateProjectDto,
-  ): Promise<Project> {
+  ): Promise<Project & ProjectServiceKey> {
     const [organization] = await this.drizzleService.db
       .select()
       .from(organizations)
@@ -154,9 +198,10 @@ export class ProjectsService {
 
     const projectSlug = this.generateProjectSlug(dto.name);
     const dbSchema = this.generateDbSchema();
-    const projectUrl = `${this.configService.get<string>(
-      'API_URL',
-    )}/organizations/${orgSlug}/projects/${projectSlug}`;
+    const projectUrl = buildProjectUrl(
+      this.configService.get<string>('API_URL') ?? '',
+      projectSlug,
+    );
 
     const updated = await this.drizzleService.db.transaction(async (tx) => {
       await this.provisionSchema(dbSchema, tx);
@@ -169,14 +214,14 @@ export class ProjectsService {
           databaseSchema: dbSchema,
           projectUrl: projectUrl,
           anonymousApiKey: '',
-          serviceRoleKey: '',
+          serviceRoleApiKey: '',
         })
         .returning();
       const anonymousApiKey = this.signProjectKey(
         project.id,
         PROJECT_KEY_ROLES.ANON,
       );
-      const serviceRoleKey = this.signProjectKey(
+      const serviceRoleApiKey = this.signProjectKey(
         project.id,
         PROJECT_KEY_ROLES.SERVICE_ROLE,
       );
@@ -185,7 +230,7 @@ export class ProjectsService {
         .update(projects)
         .set({
           anonymousApiKey: anonymousApiKey,
-          serviceRoleKey: serviceRoleKey,
+          serviceRoleApiKey: serviceRoleApiKey,
         })
         .where(eq(projects.id, project.id))
         .returning();
@@ -193,7 +238,6 @@ export class ProjectsService {
       return updatedProject;
     });
 
-    // 同样不返回 serviceRoleKey，日期转成 ISO 字符串以符合共享类型 Project
     return {
       id: updated.id,
       organizationId: updated.organizationId,
@@ -202,6 +246,7 @@ export class ProjectsService {
       databaseSchema: updated.databaseSchema,
       projectUrl: updated.projectUrl,
       anonymousApiKey: updated.anonymousApiKey,
+      serviceRoleApiKey: updated.serviceRoleApiKey,
       createdAt: updated.createdAt.toISOString(),
       updatedAt: updated.updatedAt.toISOString(),
     };

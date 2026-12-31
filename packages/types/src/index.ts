@@ -69,8 +69,8 @@ export interface OrganizationMember {
 }
 
 /**
- * projects 表的一行，同时也是 GET /organizations/:slug/projects/:projectSlug 的响应。
- * 故意不含 serviceRoleKey：它只留在后端，任何响应都不应携带。
+ * GET /organizations/:slug/projects/:projectSlug 的普通详情响应。
+ * 不含 serviceRoleApiKey：该密钥只由管理员专属接口下发。
  */
 export interface Project {
   id: string;
@@ -80,7 +80,6 @@ export interface Project {
   databaseSchema: string;
   projectUrl: string;
   anonymousApiKey: string;
-  // serviceRoleKey: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -188,6 +187,11 @@ export type ProjectSummary = Pick<
   "id" | "name" | "slug" | "projectUrl" | "createdAt" | "updatedAt"
 >;
 
+/** GET /organizations/:slug/projects/:projectSlug/service-role-key（仅管理员）。 */
+export interface ProjectServiceKey {
+  serviceRoleApiKey: string;
+}
+
 // table editor（读）
 /** GET .../tables/:tableName/info —— 从 information_schema 还原出的列。 */
 export interface ColumnDefinition {
@@ -247,8 +251,9 @@ export interface ProjectApiEndpoint {
 
 export interface ProjectApiDocs {
   projectUrl: string;
-  anonKey: string;
-  // serviceRoleKey: string;
+  anonymousApiKey: string;
+  /** 非组织管理员为 null（密钥接口返回 403）。 */
+  serviceRoleApiKey: string | null;
   tables: {
     name: string;
     endpoints: ProjectApiEndpoint[];

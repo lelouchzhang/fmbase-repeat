@@ -11,7 +11,7 @@ export const projects = pgTable('projects', {
   databaseSchema: text('database_schema').notNull().unique(),
   projectUrl: text('project_url').notNull().unique(),
   anonymousApiKey: text('anonymous_api_key').notNull(),
-  serviceRoleKey: text('service_role_key').notNull(),
+  serviceRoleApiKey: text('service_role_key').notNull(),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });

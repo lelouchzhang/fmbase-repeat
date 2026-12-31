@@ -12,7 +12,11 @@ import {
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import { CreateProjectDto } from './dto/project.dto.js';
 import { PROJECT_KEY_ROLES } from '@fmbase/constants';
-import type { Project, ProjectSummary } from '@fmbase/types';
+import type {
+  Project,
+  ProjectServiceKey,
+  ProjectSummary,
+} from '@fmbase/types';
 import { PgTransaction } from 'drizzle-orm/pg-core';
 
 /**
@@ -126,7 +130,6 @@ export class ProjectsService {
         databaseSchema: projects.databaseSchema,
         projectUrl: projects.projectUrl,
         anonymousApiKey: projects.anonymousApiKey,
-        serviceRoleApiKey: projects.serviceRoleApiKey,
         createdAt: projects.createdAt,
         updatedAt: projects.updatedAt,
       })
@@ -148,20 +151,44 @@ export class ProjectsService {
     if (!row) throw new NotFoundException('Project not found');
 
     return {
-      ...row,
+      id: row.id,
+      organizationId: row.organizationId,
+      name: row.name,
+      slug: row.slug,
+      databaseSchema: row.databaseSchema,
       projectUrl: buildProjectUrl(
         this.configService.get<string>('API_URL') ?? '',
         row.slug,
       ),
+      anonymousApiKey: row.anonymousApiKey,
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),
     };
   }
 
+  /** 仅组织管理员可读取（由 controller 的 OrganizationRoleGuard 校验）。 */
+  async getServiceRoleApiKey(
+    orgSlug: string,
+    projectSlug: string,
+  ): Promise<ProjectServiceKey> {
+    const [row] = await this.drizzleService.db
+      .select({ serviceRoleApiKey: projects.serviceRoleApiKey })
+      .from(projects)
+      .innerJoin(organizations, eq(projects.organizationId, organizations.id))
+      .where(
+        and(eq(organizations.slug, orgSlug), eq(projects.slug, projectSlug)),
+      )
+      .limit(1);
+
+    if (!row) throw new NotFoundException('Project not found');
+
+    return { serviceRoleApiKey: row.serviceRoleApiKey };
+  }
+
   async createProject(
     orgSlug: string,
     dto: CreateProjectDto,
-  ): Promise<Project> {
+  ): Promise<Project & ProjectServiceKey> {
     const [organization] = await this.drizzleService.db
       .select()
       .from(organizations)

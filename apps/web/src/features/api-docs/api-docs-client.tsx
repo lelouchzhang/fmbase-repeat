@@ -9,6 +9,7 @@ export function ApiDocsClient({ docs }: { docs: ProjectApiDocs }) {
   const [showAnonKey, setShowAnonKey] = useState(false);
   const [showServiceKey, setShowServiceKey] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const serviceRoleApiKey = docs.serviceRoleApiKey;
 
   const copyToClipboard = async (text: string, key: string) => {
     await navigator.clipboard.writeText(text);
@@ -99,35 +100,41 @@ export function ApiDocsClient({ docs }: { docs: ProjectApiDocs }) {
               Full access — server only
             </p>
           </div>
-          <div className="flex min-w-0 items-center justify-between gap-2">
-            <code className="min-w-0 break-all font-mono text-sm">
-              {showServiceKey ? docs.serviceRoleApiKey : "•".repeat(40)}
-            </code>
-            <div className="flex shrink-0 gap-1">
-              <Button
-                variant="ghost"
-                size="icon"
-                className="h-7 w-7"
-                onClick={() => setShowServiceKey((v) => !v)}
-              >
-                {showServiceKey ? <EyeOff size={12} /> : <Eye size={12} />}
-              </Button>
-              <Button
-                variant="ghost"
-                size="icon"
-                className="h-7 w-7"
-                onClick={() =>
-                  void copyToClipboard(docs.serviceRoleApiKey, "service")
-                }
-              >
-                {copiedKey === "service" ? (
-                  <Check size={12} />
-                ) : (
-                  <Copy size={12} />
-                )}
-              </Button>
+          {serviceRoleApiKey ? (
+            <div className="flex min-w-0 items-center justify-between gap-2">
+              <code className="min-w-0 break-all font-mono text-sm">
+                {showServiceKey ? serviceRoleApiKey : "•".repeat(40)}
+              </code>
+              <div className="flex shrink-0 gap-1">
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="h-7 w-7"
+                  onClick={() => setShowServiceKey((v) => !v)}
+                >
+                  {showServiceKey ? <EyeOff size={12} /> : <Eye size={12} />}
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="h-7 w-7"
+                  onClick={() =>
+                    void copyToClipboard(serviceRoleApiKey, "service")
+                  }
+                >
+                  {copiedKey === "service" ? (
+                    <Check size={12} />
+                  ) : (
+                    <Copy size={12} />
+                  )}
+                </Button>
+              </div>
             </div>
-          </div>
+          ) : (
+            <p className="text-sm text-muted-foreground">
+              Only organization admins can view the service role key.
+            </p>
+          )}
         </div>
       </div>
 
@@ -185,11 +192,13 @@ function EndpointCard({
   const copyKey = `${endpoint.method}-${endpoint.path}`;
 
   return (
-    <div
-      className="min-w-0 cursor-pointer overflow-hidden rounded-xl border border-border"
-      onClick={() => setExpanded((v) => !v)}
-    >
-      <div className="flex min-w-0 items-start gap-3 px-4 py-3 transition-colors hover:bg-accent/50">
+    <div className="min-w-0 overflow-hidden rounded-xl border border-border">
+      <button
+        type="button"
+        aria-expanded={expanded}
+        onClick={() => setExpanded((v) => !v)}
+        className="flex w-full min-w-0 cursor-pointer items-start gap-3 px-4 py-3 text-left transition-colors hover:bg-accent/50"
+      >
         <span
           className={`mt-0.5 shrink-0 rounded px-2 py-0.5 font-mono text-xs font-bold ${methodColors[endpoint.method]}`}
         >
@@ -203,7 +212,7 @@ function EndpointCard({
             {endpoint.description}
           </p>
         </div>
-      </div>
+      </button>
       {expanded && (
         <div className="border-t border-border bg-muted/30 px-4 py-3">
           <div className="flex min-w-0 items-start justify-between gap-2">

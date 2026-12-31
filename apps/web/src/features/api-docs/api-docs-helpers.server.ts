@@ -1,8 +1,9 @@
+import { resolveApiFailure } from "@/libs/api-failure";
 import { handleApiFailure } from "@/libs/api-failure.server";
 import apiClient from "@/libs/axios";
 import { retrieveTokenFromCookie } from "@/libs/server-utils";
 import { COOKIE_KEYS } from "@fmbase/constants";
-import { Project, ProjectApiDocs } from "@fmbase/types";
+import { Project, ProjectApiDocs, ProjectServiceKey } from "@fmbase/types";
 import { connection } from "next/server";
 import { buildEndPoints } from "./api-docs-helpers";
 
@@ -17,7 +18,7 @@ export async function retrieveApiDocsFromApi(
   };
 
   try {
-    const [projectRes, tableRes] = await Promise.all([
+    const [projectRes, tableRes, serviceRoleApiKey] = await Promise.all([
       apiClient.get<Project>(
         `/organizations/${orgSlug}/projects/${projectSlug}`,
         {
@@ -28,9 +29,20 @@ export async function retrieveApiDocsFromApi(
         `/organizations/${orgSlug}/projects/${projectSlug}/tables`,
         { headers },
       ),
+      // 非管理员读取 service role key 会收到 403，只隐藏该密钥而不阻断文档页。
+      apiClient
+        .get<ProjectServiceKey>(
+          `/organizations/${orgSlug}/projects/${projectSlug}/service-role-key`,
+          { headers },
+        )
+        .then((res) => res.data.serviceRoleApiKey)
+        .catch((error: unknown) => {
+          if (resolveApiFailure(error).kind === "forbidden") return null;
+          throw error;
+        }),
     ]);
 
-    const { projectUrl, anonymousApiKey, serviceRoleApiKey } = projectRes.data;
+    const { projectUrl, anonymousApiKey } = projectRes.data;
     const tableNames = tableRes.data;
 
     return {

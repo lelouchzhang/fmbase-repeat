@@ -26,6 +26,15 @@ export class ProjectsController {
     return this.projectsService.getProjectsBySlug(slug, projectSlug, user.sub);
   }
 
+  @Get(':projectSlug/service-role-key')
+  @RequireOrgRole('admin')
+  getServiceRoleApiKey(
+    @Param('slug') slug: string,
+    @Param('projectSlug') projectSlug: string,
+  ) {
+    return this.projectsService.getServiceRoleApiKey(slug, projectSlug);
+  }
+
   @Post()
   @RequireOrgRole('admin')
   createProject(@Param('slug') slug: string, @Body() dto: CreateProjectDto) {

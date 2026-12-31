@@ -1,3 +1,4 @@
+import { NotFoundException } from '@nestjs/common';
 import type { ConfigService } from '@nestjs/config';
 import type { JwtService } from '@nestjs/jwt';
 import { describe, expect, it, vi } from 'vitest';
@@ -68,6 +69,8 @@ describe('ProjectsService projectUrl', () => {
     expect(project.projectUrl).toBe(
       'http://localhost:3000/api/projects/my-proj',
     );
+    expect(project.anonymousApiKey).toBe('anon-jwt');
+    expect(project).not.toHaveProperty('serviceRoleApiKey');
   });
 
   it('recomputes projectUrl on list reads too', async () => {
@@ -145,5 +148,46 @@ describe('ProjectsService projectUrl', () => {
       `http://localhost:3000/api/projects/${project.slug}`,
     );
     expect(insertedValues[0].projectUrl).toBe(project.projectUrl);
+  });
+});
+
+describe('ProjectsService.getServiceRoleApiKey', () => {
+  function createDb(rows: unknown[]) {
+    return {
+      select: () => ({
+        from: () => ({
+          innerJoin: () => ({
+            where: () => ({
+              limit: async () => rows,
+            }),
+          }),
+        }),
+      }),
+    };
+  }
+
+  it('returns only the service role key for an existing project', async () => {
+    const service = new ProjectsService(
+      createConfig(),
+      {} as JwtService,
+      {
+        db: createDb([{ serviceRoleApiKey: 'service-jwt' }]),
+      } as unknown as DrizzleService,
+    );
+
+    const result = await service.getServiceRoleApiKey('acme', 'my-proj');
+    expect(result).toEqual({ serviceRoleApiKey: 'service-jwt' });
+  });
+
+  it('throws NotFoundException when the project does not exist', async () => {
+    const service = new ProjectsService(
+      createConfig(),
+      {} as JwtService,
+      { db: createDb([]) } as unknown as DrizzleService,
+    );
+
+    await expect(
+      service.getServiceRoleApiKey('acme', 'missing'),
+    ).rejects.toBeInstanceOf(NotFoundException);
   });
 });
